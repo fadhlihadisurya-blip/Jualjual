@@ -62,6 +62,20 @@
         "changeAmount": { "type": "number" }
       },
       "required": ["id", "invoiceNumber", "date", "customerName", "items", "totalAmount", "totalModal", "totalProfit", "paymentMethod"]
+    },
+    "CashFlow": {
+      "title": "CashFlow",
+      "description": "Catatan uang masuk dan uang keluar kas",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" }
+      },
+      "required": ["id", "date", "type", "category", "amount", "description"]
     }
   },
   "firestore": {
@@ -80,6 +94,10 @@
     "/users/{userId}/transactions/{transactionId}": {
       "schema": "SaleTransaction",
       "description": "Subkoleksi riwayat transaksi penjualan spesifik per pengguna"
+    },
+    "/users/{userId}/cashflow/{entryId}": {
+      "schema": "CashFlow",
+      "description": "Subkoleksi catatan arus kas masuk dan keluar spesifik per pengguna"
     }
   }
 }

@@ -57,4 +57,13 @@ export interface SaleTransaction {
   changeAmount?: number;
 }
 
-export type TabType = 'dashboard' | 'pos' | 'products' | 'materials' | 'reports';
+export interface CashFlowEntry {
+  id: string;
+  date: string; // ISO string
+  type: 'IN' | 'OUT'; // IN: Masuk, OUT: Keluar
+  category: string; // e.g. "Modal Usaha", "Operasional", "Penjualan", "Prive", "Lainnya"
+  amount: number;
+  description: string;
+}
+
+export type TabType = 'dashboard' | 'pos' | 'products' | 'materials' | 'reports' | 'cashflow';

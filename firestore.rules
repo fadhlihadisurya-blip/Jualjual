@@ -34,6 +34,12 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow get, create, update, delete: if isOwner(userId) && isValidId(transactionId);
       }
+
+      // User's private cash flow entries
+      match /cashflow/{entryId} {
+        allow list: if isOwner(userId);
+        allow get, create, update, delete: if isOwner(userId) && isValidId(entryId);
+      }
     }
 
     // Connection testing doc

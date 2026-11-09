@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from './firebase';
-import { TabType, Material, Product, SaleTransaction } from './types';
+import { TabType, Material, Product, SaleTransaction, CashFlowEntry } from './types';
 import { initialMaterials, initialProducts, initialTransactions } from './data/initialData';
 import { Navbar } from './components/Navbar';
 import { Dashboard } from './components/Dashboard';
@@ -9,13 +9,14 @@ import { POS } from './components/POS';
 import { ProductManager } from './components/ProductManager';
 import { MaterialManager } from './components/MaterialManager';
 import { ReportManager } from './components/ReportManager';
+import { CashFlowManager } from './components/CashFlowManager';
 import { InvoiceModal } from './components/InvoiceModal';
 import { AuthModal } from './components/AuthModal';
-import { InstallModal } from './components/InstallModal';
 import {
   subscribeToUserMaterials,
   subscribeToUserProducts,
   subscribeToUserTransactions,
+  subscribeToUserCashFlow,
   checkAndInitializeUserData
 } from './services/firestoreService';
 import { LogIn, ShieldCheck } from 'lucide-react';
@@ -25,12 +26,12 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
 
   // User-scoped data state
   const [materials, setMaterials] = useState<Material[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<SaleTransaction[]>([]);
+  const [cashFlowEntries, setCashFlowEntries] = useState<CashFlowEntry[]>([]);
   const [activeInvoiceTransaction, setActiveInvoiceTransaction] = useState<SaleTransaction | null>(null);
 
   // 1. Listen for Firebase Auth state changes
@@ -44,6 +45,7 @@ export default function App() {
         const userMatKey = `labacraft_materials_${user.uid}`;
         const userProdKey = `labacraft_products_${user.uid}`;
         const userTrxKey = `labacraft_transactions_${user.uid}`;
+        const userCfKey = `labacraft_cashflow_${user.uid}`;
 
         const savedMats = localStorage.getItem(userMatKey);
         setMaterials(savedMats ? JSON.parse(savedMats) : []);
@@ -53,6 +55,9 @@ export default function App() {
 
         const savedTrx = localStorage.getItem(userTrxKey);
         setTransactions(savedTrx ? JSON.parse(savedTrx) : []);
+
+        const savedCf = localStorage.getItem(userCfKey);
+        setCashFlowEntries(savedCf ? JSON.parse(savedCf) : []);
 
         // Initialize Firestore store for this user if first time
         await checkAndInitializeUserData(user.uid, user.email || '', initialMaterials, initialProducts);
@@ -66,11 +71,14 @@ export default function App() {
           setProducts(savedProds ? JSON.parse(savedProds) : initialProducts);
           const savedTrx = localStorage.getItem('labacraft_transactions_guest');
           setTransactions(savedTrx ? JSON.parse(savedTrx) : initialTransactions);
+          const savedCf = localStorage.getItem('labacraft_cashflow_guest');
+          setCashFlowEntries(savedCf ? JSON.parse(savedCf) : []);
         } else {
           // Clear all data when logged out so no other user's data is displayed
           setMaterials([]);
           setProducts([]);
           setTransactions([]);
+          setCashFlowEntries([]);
         }
       }
     });
@@ -99,10 +107,16 @@ export default function App() {
       localStorage.setItem(`labacraft_transactions_${uid}`, JSON.stringify(items));
     });
 
+    const unsubCashFlow = subscribeToUserCashFlow(uid, (items) => {
+      setCashFlowEntries(items);
+      localStorage.setItem(`labacraft_cashflow_${uid}`, JSON.stringify(items));
+    });
+
     return () => {
       unsubMaterials();
       unsubProducts();
       unsubTransactions();
+      unsubCashFlow();
     };
   }, [currentUser]);
 
@@ -112,6 +126,7 @@ export default function App() {
     setMaterials(initialMaterials);
     setProducts(initialProducts);
     setTransactions(initialTransactions);
+    setCashFlowEntries([]);
   };
 
   return (
@@ -123,10 +138,7 @@ export default function App() {
         materials={materials}
         currentUser={currentUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
-        onOpenInstall={() => setIsInstallModalOpen(true)}
       />
-
-
 
       {/* If not logged in and not in guest mode, show Welcome & Login Banner */}
       {!currentUser && !authLoading && materials.length === 0 && (
@@ -137,7 +149,7 @@ export default function App() {
           <div>
             <h2 className="text-xl font-extrabold text-slate-900">Selamat Datang di JualJual POS</h2>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Untuk memastikan data stok bahan baku, resep produk, dan laba penjualan ditampilkan sesuai dengan akun Anda, silakan masuk ke akun toko Anda.
+              Untuk memastikan data stok bahan baku, resep produk, dan pencatatan arus kas ditampilkan sesuai dengan akun Anda, silakan masuk ke akun toko Anda.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
@@ -206,6 +218,15 @@ export default function App() {
               onSelectTransaction={(trx) => setActiveInvoiceTransaction(trx)}
             />
           )}
+
+          {currentTab === 'cashflow' && (
+            <CashFlowManager
+              cashFlowEntries={cashFlowEntries}
+              setCashFlowEntries={setCashFlowEntries}
+              userId={currentUser?.uid}
+              products={products}
+            />
+          )}
         </main>
       )}
 
@@ -220,12 +241,6 @@ export default function App() {
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         currentUser={currentUser}
-      />
-
-      {/* iOS & Phone Install Guide Modal */}
-      <InstallModal
-        isOpen={isInstallModalOpen}
-        onClose={() => setIsInstallModalOpen(false)}
       />
     </div>
   );

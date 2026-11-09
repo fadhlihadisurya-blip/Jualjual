@@ -9,7 +9,7 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Material, Product, SaleTransaction } from '../types';
+import { Material, Product, SaleTransaction, CashFlowEntry } from '../types';
 
 // Real-time listener for user's Materials
 export function subscribeToUserMaterials(
@@ -138,6 +138,48 @@ export async function saveUserSaleTransaction(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// Real-time listener for user's Cash Flow entries
+export function subscribeToUserCashFlow(
+  userId: string,
+  onData: (entries: CashFlowEntry[]) => void
+): Unsubscribe {
+  const path = `users/${userId}/cashflow`;
+  return onSnapshot(
+    collection(db, 'users', userId, 'cashflow'),
+    (snapshot) => {
+      const items: CashFlowEntry[] = [];
+      snapshot.forEach((d) => {
+        items.push(d.data() as CashFlowEntry);
+      });
+      items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+// Save or update a cash flow entry
+export async function saveUserCashFlow(userId: string, entry: CashFlowEntry): Promise<void> {
+  const path = `users/${userId}/cashflow/${entry.id}`;
+  try {
+    await setDoc(doc(db, 'users', userId, 'cashflow', entry.id), entry);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// Delete a cash flow entry
+export async function deleteUserCashFlow(userId: string, entryId: string): Promise<void> {
+  const path = `users/${userId}/cashflow/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'cashflow', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

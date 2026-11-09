@@ -1,6 +1,6 @@
 import React from 'react';
 import { TabType, Material } from '../types';
-import { LayoutDashboard, ShoppingCart, PackageOpen, Boxes, FileText, AlertTriangle, Sparkles, User as UserIcon, LogIn, Smartphone } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, PackageOpen, Boxes, FileText, AlertTriangle, Sparkles, User as UserIcon, LogIn, Wallet } from 'lucide-react';
 import { User } from 'firebase/auth';
 
 interface NavbarProps {
@@ -9,10 +9,9 @@ interface NavbarProps {
   materials: Material[];
   currentUser: User | null;
   onOpenAuth: () => void;
-  onOpenInstall: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, currentUser, onOpenAuth, onOpenInstall }) => {
+export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, currentUser, onOpenAuth }) => {
   const lowStockCount = materials.filter(m => m.totalStock <= m.minStock).length;
 
   const navItems = [
@@ -21,6 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
     { id: 'products' as TabType, label: 'Produk & Resep', icon: PackageOpen },
     { id: 'materials' as TabType, label: 'Stok Bahan Baku', icon: Boxes, badge: lowStockCount },
     { id: 'reports' as TabType, label: 'Laporan Keuangan', icon: FileText },
+    { id: 'cashflow' as TabType, label: 'Arus Kas', icon: Wallet },
   ];
 
   return (
@@ -52,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`relative flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+                  className={`relative flex items-center gap-2 px-3 lg:px-4 py-2.5 rounded-xl text-xs lg:text-sm font-semibold transition-all cursor-pointer ${
                     isActive
                       ? 'bg-indigo-50 text-indigo-700 shadow-xs'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -71,7 +71,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
           </nav>
 
           {/* Quick Stats & User Profile Button */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
+          <div className="flex items-center space-x-3">
             {lowStockCount > 0 && (
               <button
                 onClick={() => setTab('materials')}
@@ -81,16 +81,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
                 <span>{lowStockCount} Menipis</span>
               </button>
             )}
-
-            {/* Install on iOS / Phone button */}
-            <button
-              onClick={onOpenInstall}
-              title="Pasang di iPhone / iOS"
-              className="flex items-center gap-1.5 rounded-2xl bg-slate-100 hover:bg-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition-all cursor-pointer"
-            >
-              <Smartphone className="h-4 w-4 text-indigo-600" />
-              <span className="hidden sm:inline">Pasang di HP / iOS</span>
-            </button>
 
             {/* Auth Button */}
             <button
@@ -119,7 +109,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-slate-200 px-2 py-2 flex justify-around items-center shadow-lg">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-slate-200 px-1 py-2 flex justify-around items-center shadow-lg">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentTab === item.id;
@@ -127,14 +117,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
             <button
               key={item.id}
               onClick={() => setTab(item.id)}
-              className={`relative flex flex-col items-center p-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center p-1.5 rounded-xl text-[10px] font-medium transition-colors cursor-pointer ${
                 isActive ? 'text-indigo-600' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
-              <Icon className="h-5 w-5 mb-0.5" />
-              <span>{item.label.split(' ')[0]}</span>
+              <Icon className="h-4 w-4 mb-0.5" />
+              <span className="truncate max-w-[55px]">{item.label.split(' ')[0]}</span>
               {item.badge && item.badge > 0 ? (
-                <span className="absolute top-1 right-2 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
+                <span className="absolute top-0.5 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
                   {item.badge}
                 </span>
               ) : null}
