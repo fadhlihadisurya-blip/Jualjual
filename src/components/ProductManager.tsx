@@ -1,7 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Product, Material, ProductMaterial } from '../types';
-import { calculateProductHPP, calculateProductProfit, formatRupiah } from '../utils/calculator';
-import { PackageOpen, Plus, Edit2, Trash2, Search, Save, X, PlusCircle, MinusCircle, CheckCircle2, Image as ImageIcon } from 'lucide-react';
+import { calculateProductProfit, formatRupiah } from '../utils/calculator';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Search,
+  Save,
+  X,
+  PlusCircle,
+  MinusCircle,
+  Image as ImageIcon,
+  Tag,
+  AlertTriangle,
+  FolderPlus
+} from 'lucide-react';
 import { saveUserProduct, deleteUserProduct, saveUserMaterial } from '../services/firestoreService';
 import { MaterialSelect } from './MaterialSelect';
 
@@ -10,30 +23,69 @@ interface ProductManagerProps {
   setProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   materials: Material[];
   setMaterials?: React.Dispatch<React.SetStateAction<Material[]>>;
+  categories: string[];
+  onUpdateCategories: (newCategories: string[]) => void;
   userId?: string;
 }
 
-export const ProductManager: React.FC<ProductManagerProps> = ({ products, setProducts, materials, setMaterials, userId }) => {
+export const ProductManager: React.FC<ProductManagerProps> = ({
+  products,
+  setProducts,
+  materials,
+  setMaterials,
+  categories,
+  onUpdateCategories,
+  userId
+}) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('Semua');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
+  // Category Manager modal & confirmation states
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState('');
+  const [categoryToDelete, setCategoryToDelete] = useState<string | null>(null);
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+
+  // Inline quick add category inside product modal
+  const [showInlineAddCategory, setShowInlineAddCategory] = useState(false);
+  const [inlineCategoryName, setInlineCategoryName] = useState('');
+
   // Form states
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Pakaian');
+  const [category, setCategory] = useState(categories[0] || 'Pakaian');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [sellingPrice, setSellingPrice] = useState<number>(100000);
   const [selectedMaterials, setSelectedMaterials] = useState<ProductMaterial[]>([]);
 
+  // Combine saved categories with any category currently attached to existing products
+  const allCategories = useMemo(() => {
+    const set = new Set<string>(categories);
+    products.forEach((p) => {
+      if (p.category && p.category.trim()) {
+        set.add(p.category.trim());
+      }
+    });
+    return Array.from(set);
+  }, [categories, products]);
+
   const handleOpenAdd = () => {
     setEditingProduct(null);
     setName('');
-    setCategory('Pakaian');
+    const defaultCat =
+      selectedCategoryFilter !== 'Semua'
+        ? selectedCategoryFilter
+        : allCategories[0] || 'Lainnya';
+    setCategory(defaultCat);
     setDescription('');
     setImageUrl('https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600');
     setSellingPrice(150000);
     setSelectedMaterials(materials.length > 0 ? [{ materialId: materials[0].id, quantity: 1 }] : []);
+    setShowInlineAddCategory(false);
+    setInlineCategoryName('');
     setIsModalOpen(true);
   };
 
@@ -45,12 +97,87 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
     setImageUrl(prod.imageUrl || '');
     setSellingPrice(prod.sellingPrice);
     setSelectedMaterials([...prod.materials]);
+    setShowInlineAddCategory(false);
+    setInlineCategoryName('');
     setIsModalOpen(true);
+  };
+
+  const handleAddCategory = (rawName: string): string | null => {
+    const trimmed = rawName.trim();
+    if (!trimmed) {
+      setCategoryError('Nama kategori tidak boleh kosong.');
+      return null;
+    }
+    const exists = allCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase());
+    if (exists) {
+      setCategoryError(`Kategori "${trimmed}" sudah ada.`);
+      return null;
+    }
+    setCategoryError('');
+    const updated = [...allCategories, trimmed];
+    onUpdateCategories(updated);
+    return trimmed;
+  };
+
+  const handleSubmitNewCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const added = handleAddCategory(newCategoryName);
+    if (added) {
+      setNewCategoryName('');
+    }
+  };
+
+  const handleInlineAddCategory = () => {
+    const trimmed = inlineCategoryName.trim();
+    if (!trimmed) return;
+    const existing = allCategories.find((c) => c.toLowerCase() === trimmed.toLowerCase());
+    if (existing) {
+      setCategory(existing);
+    } else {
+      onUpdateCategories([...allCategories, trimmed]);
+      setCategory(trimmed);
+    }
+    setInlineCategoryName('');
+    setShowInlineAddCategory(false);
+  };
+
+  const handleConfirmDeleteCategory = () => {
+    if (!categoryToDelete) return;
+    const remaining = allCategories.filter((c) => c !== categoryToDelete);
+    const fallbackCategory = remaining.includes('Lainnya')
+      ? 'Lainnya'
+      : remaining[0] || 'Umum';
+
+    const finalCategories = remaining.length > 0 ? remaining : [fallbackCategory];
+    onUpdateCategories(finalCategories);
+
+    // Reassign products that used the deleted category
+    const affectedProducts = products.filter((p) => p.category === categoryToDelete);
+    if (affectedProducts.length > 0) {
+      const updatedProducts = products.map((p) =>
+        p.category === categoryToDelete ? { ...p, category: fallbackCategory } : p
+      );
+      setProducts(updatedProducts);
+      if (userId) {
+        affectedProducts.forEach((p) => {
+          saveUserProduct(userId, { ...p, category: fallbackCategory }).catch((err) =>
+            console.error('Firestore category reassign error:', err)
+          );
+        });
+      }
+    }
+
+    if (selectedCategoryFilter === categoryToDelete) {
+      setSelectedCategoryFilter('Semua');
+    }
+    if (category === categoryToDelete) {
+      setCategory(fallbackCategory);
+    }
+    setCategoryToDelete(null);
   };
 
   const handleAddMaterialRow = () => {
     if (materials.length === 0) return;
-    // Find a material not yet added or default to first
     const available = materials.find(m => !selectedMaterials.some(sm => sm.materialId === m.id)) || materials[0];
     setSelectedMaterials([...selectedMaterials, { materialId: available.id, quantity: 1 }]);
   };
@@ -69,10 +196,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
     setSelectedMaterials(updated);
   };
 
-  const handleAddNewMaterialOnTheFly = (name: string, index: number) => {
+  const handleAddNewMaterialOnTheFly = (matName: string, index: number) => {
     const newMat: Material = {
       id: `mat-${Date.now()}`,
-      name,
+      name: matName,
       unit: 'pcs',
       totalStock: 100,
       purchasePrice: 0,
@@ -93,11 +220,16 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
     e.preventDefault();
     if (!name.trim()) return;
 
+    const finalCategory = category.trim() || 'Lainnya';
+    if (!allCategories.includes(finalCategory)) {
+      onUpdateCategories([...allCategories, finalCategory]);
+    }
+
     if (editingProduct) {
       const updatedProd: Product = {
         ...editingProduct,
         name,
-        category,
+        category: finalCategory,
         description,
         imageUrl,
         sellingPrice,
@@ -111,7 +243,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
       const newProd: Product = {
         id: `prod-${Date.now()}`,
         name,
-        category,
+        category: finalCategory,
         description,
         imageUrl: imageUrl || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600',
         sellingPrice,
@@ -126,19 +258,23 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
     setIsModalOpen(false);
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Apakah Anda yakin ingin menghapus produk ini?')) {
-      setProducts(products.filter(p => p.id !== id));
-      if (userId) {
-        deleteUserProduct(userId, id).catch(err => console.error("Firestore delete error:", err));
-      }
+  const handleConfirmDeleteProduct = () => {
+    if (!productToDelete) return;
+    setProducts(products.filter(p => p.id !== productToDelete.id));
+    if (userId) {
+      deleteUserProduct(userId, productToDelete.id).catch(err => console.error("Firestore delete error:", err));
     }
+    setProductToDelete(null);
   };
 
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.category.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredProducts = products.filter(p => {
+    const matchesSearch =
+      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      p.category.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCat =
+      selectedCategoryFilter === 'Semua' || p.category === selectedCategoryFilter;
+    return matchesSearch && matchesCat;
+  });
 
   // Temporary product object for previewing HPP inside modal
   const previewProduct: Product = {
@@ -150,6 +286,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
   };
   const { hpp: previewHPP, profit: previewProfit, margin: previewMargin } = calculateProductProfit(previewProduct, materials);
 
+  const affectedProductsCount = categoryToDelete
+    ? products.filter((p) => p.category === categoryToDelete).length
+    : 0;
+
   return (
     <div className="space-y-6 pb-20 md:pb-8">
       
@@ -157,34 +297,77 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
         <div>
           <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">Katalog Produk & Resep Bahan Baku</h1>
-          <p className="text-xs text-slate-500 mt-1">Pilih bahan baku yang digunakan untuk setiap produk, tentukan harga jual, dan hitung laba bersih secara otomatis.</p>
+          <p className="text-xs text-slate-500 mt-1">Kelola kategori, pilih bahan baku untuk setiap produk, tentukan harga jual, dan hitung laba bersih otomatis.</p>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition-all cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Tambah Produk Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryError('');
+              setNewCategoryName('');
+              setIsCategoryModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-2xl bg-slate-100 border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-200 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Tag className="h-4 w-4 text-indigo-600" />
+            Kelola Kategori
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Produk Baru
+          </button>
+        </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-xs border border-slate-200 max-w-md">
-        <Search className="h-5 w-5 text-slate-400 ml-2" />
-        <input
-          type="text"
-          placeholder="Cari nama produk atau kategori..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden"
-        />
+      {/* Search Bar & Category Filter Strip */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-xs border border-slate-200 w-full lg:max-w-sm">
+          <Search className="h-5 w-5 text-slate-400 ml-2 shrink-0" />
+          <input
+            type="text"
+            placeholder="Cari nama produk atau kategori..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden"
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {['Semua', ...allCategories].map((cat) => {
+            const isActive = selectedCategoryFilter === cat;
+            const count = cat === 'Semua'
+              ? products.length
+              : products.filter((p) => p.category === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategoryFilter(cat)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span>{cat}</span>
+                <span className={`text-[11px] tabular-nums ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                  ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Products Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredProducts.length === 0 ? (
-          <div className="col-span-full text-center py-12 text-slate-400">
-            Tidak ada produk ditemukan.
+          <div className="col-span-full text-center py-12 text-slate-400 bg-white rounded-3xl border border-slate-100">
+            Tidak ada produk ditemukan{selectedCategoryFilter !== 'Semua' ? ` pada kategori "${selectedCategoryFilter}"` : ''}.
           </div>
         ) : (
           filteredProducts.map((prod) => {
@@ -198,7 +381,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                       alt={prod.name}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute top-3 left-3 rounded-full bg-white/90 backdrop-blur-md px-3 py-1 text-xs font-bold text-indigo-700 shadow-xs">
+                    <span className="absolute top-3 left-3 rounded-lg bg-white/90 backdrop-blur-md px-2.5 py-1 text-xs font-bold text-indigo-700 shadow-xs">
                       {prod.category}
                     </span>
                   </div>
@@ -226,7 +409,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
 
                 <div className="p-5 pt-0 bg-white">
                   {/* Financial Breakdown card */}
-                  <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-100 space-y-1.5 text-xs mb-4">
+                  <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-100 space-y-1.5 text-xs mb-4 tabular-nums">
                     <div className="flex justify-between text-slate-600">
                       <span>Harga Modal (HPP):</span>
                       <span className="font-semibold text-slate-900">{formatRupiah(hpp)}</span>
@@ -244,6 +427,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                   {/* Action buttons */}
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => handleOpenEdit(prod)}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
                     >
@@ -251,9 +435,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                       Edit Resep & Harga
                     </button>
                     <button
-                      onClick={() => handleDelete(prod.id)}
+                      type="button"
+                      onClick={() => setProductToDelete(prod)}
                       className="rounded-xl p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
                       title="Hapus Produk"
+                      aria-label="Hapus Produk"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -274,6 +460,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                 {editingProduct ? 'Edit Produk & Resep Bahan' : 'Tambah Produk Baru'}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
                 className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
               >
@@ -295,18 +482,45 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Kategori</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-hidden bg-white"
-                  >
-                    <option value="Pakaian">Pakaian</option>
-                    <option value="Aksesoris">Aksesoris</option>
-                    <option value="Kuliner">Kuliner / Makanan</option>
-                    <option value="Kerajinan">Kerajinan / Craft</option>
-                    <option value="Lainnya">Lainnya</option>
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">Kategori</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineAddCategory(!showInlineAddCategory)}
+                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                    >
+                      {showInlineAddCategory ? 'Batal' : '+ Kategori Baru'}
+                    </button>
+                  </div>
+                  {showInlineAddCategory ? (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Nama kategori baru..."
+                        value={inlineCategoryName}
+                        onChange={(e) => setInlineCategoryName(e.target.value)}
+                        className="flex-1 rounded-xl border border-indigo-400 px-3 py-2 text-sm font-medium text-slate-800 focus:outline-hidden"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={handleInlineAddCategory}
+                        className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                      >
+                        Simpan
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-hidden bg-white"
+                    >
+                      {allCategories.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -404,7 +618,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                             value={sm.materialId}
                             onChange={(newId) => handleUpdateMaterialRow(index, 'materialId', newId)}
                             materials={materials}
-                            onAddNewMaterial={(name) => handleAddNewMaterialOnTheFly(name, index)}
+                            onAddNewMaterial={(matName) => handleAddNewMaterialOnTheFly(matName, index)}
                           />
                           <div className="flex items-center gap-1 w-32">
                             <input
@@ -418,7 +632,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                             />
                             <span className="text-xs text-slate-500">{mat?.unit || ''}</span>
                           </div>
-                          <span className="text-xs font-semibold text-slate-600 w-24 text-right">
+                          <span className="text-xs font-semibold text-slate-600 w-24 text-right tabular-nums">
                             {formatRupiah(subtotalMatCost)}
                           </span>
                           <button
@@ -436,7 +650,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
               </div>
 
               {/* Real-time calculated HPP & Profit preview inside modal */}
-              <div className="rounded-2xl bg-indigo-50 p-4 border border-indigo-100 grid grid-cols-3 gap-4 text-center">
+              <div className="rounded-2xl bg-indigo-50 p-4 border border-indigo-100 grid grid-cols-3 gap-4 text-center tabular-nums">
                 <div>
                   <span className="text-[11px] font-bold text-slate-500 uppercase">Total HPP (Modal)</span>
                   <p className="text-base font-extrabold text-slate-900 mt-0.5">{formatRupiah(previewHPP)}</p>
@@ -468,6 +682,193 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ products, setPro
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Categories Modal */}
+      {isCategoryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-20 md:pt-28 pb-16 backdrop-blur-xs overflow-y-auto cursor-pointer"
+          onClick={() => setIsCategoryModalOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-md rounded-3xl bg-white p-6 md:p-7 shadow-2xl cursor-default space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                  <FolderPlus className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Kelola Kategori Produk</h3>
+                  <p className="text-xs text-slate-500">Tambah atau hapus kategori katalog produk</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Add Category Form */}
+            <form onSubmit={handleSubmitNewCategory} className="space-y-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                Tambah Kategori Baru
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Contoh: Buket Wisuda, Empek-empek..."
+                  value={newCategoryName}
+                  onChange={(e) => {
+                    setNewCategoryName(e.target.value);
+                    if (categoryError) setCategoryError('');
+                  }}
+                  className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="h-4 w-4" />
+                  Tambah
+                </button>
+              </div>
+              {categoryError && (
+                <p className="text-xs font-medium text-rose-600">{categoryError}</p>
+              )}
+            </form>
+
+            {/* Category List */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Daftar Kategori ({allCategories.length})
+                </span>
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/50">
+                {allCategories.map((cat) => {
+                  const prodCount = products.filter((p) => p.category === cat).length;
+                  const canDelete = allCategories.length > 1;
+                  return (
+                    <div key={cat} className="flex items-center justify-between px-4 py-3 bg-white">
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">{cat}</p>
+                        <p className="text-[11px] text-slate-400 tabular-nums">{prodCount} produk</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canDelete}
+                        onClick={() => setCategoryToDelete(cat)}
+                        title={canDelete ? `Hapus kategori ${cat}` : 'Minimal harus ada 1 kategori'}
+                        className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="rounded-xl bg-slate-100 px-5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Category Confirmation Modal */}
+      {categoryToDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setCategoryToDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slate-100 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Hapus Kategori "{categoryToDelete}"?</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {affectedProductsCount > 0
+                    ? `Terdapat ${affectedProductsCount} produk dalam kategori ini. Jika dihapus, produk tersebut akan otomatis dipindahkan ke kategori lain yang tersedia.`
+                    : 'Kategori ini akan dihapus dari daftar kategori produk.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCategoryToDelete(null)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteCategory}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition-colors cursor-pointer"
+              >
+                Ya, Hapus Kategori
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Product Confirmation Modal */}
+      {productToDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setProductToDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slate-100 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Hapus Produk?</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Produk <span className="font-bold text-slate-800">{productToDelete.name}</span> akan dihapus dari katalog produk Anda.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setProductToDelete(null)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteProduct}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition-colors cursor-pointer"
+              >
+                Ya, Hapus Produk
+              </button>
+            </div>
           </div>
         </div>
       )}

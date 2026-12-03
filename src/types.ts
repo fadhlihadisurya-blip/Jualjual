@@ -34,6 +34,7 @@ export interface CartItem {
 export interface TransactionItem {
   productId: string;
   productName: string;
+  category?: string;
   quantity: number;
   sellingPrice: number;
   unitCost: number; // HPP per unit at time of sale
@@ -57,6 +58,26 @@ export interface SaleTransaction {
   changeAmount?: number;
 }
 
+export interface PublicInvoiceItem {
+  productName: string;
+  quantity: number;
+  sellingPrice: number;
+  subtotal: number;
+}
+
+export interface PublicInvoice {
+  invoiceNumber: string;
+  transactionId: string;
+  ownerId: string;
+  date: string;
+  customerName: string;
+  items: PublicInvoiceItem[];
+  totalAmount: number;
+  paymentMethod: 'Tunai' | 'Transfer Bank' | 'QRIS' | 'E-Wallet';
+  cashTendered?: number;
+  changeAmount?: number;
+}
+
 export interface CashFlowEntry {
   id: string;
   date: string; // ISO string
@@ -66,4 +87,4 @@ export interface CashFlowEntry {
   description: string;
 }
 
-export type TabType = 'dashboard' | 'pos' | 'products' | 'materials' | 'reports' | 'cashflow';
+export type TabType = 'dashboard' | 'pos' | 'products' | 'materials' | 'reports' | 'cashflow' | 'invoice-check';

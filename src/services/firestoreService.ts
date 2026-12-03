@@ -9,7 +9,18 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Material, Product, SaleTransaction, CashFlowEntry } from '../types';
+import { Material, Product, SaleTransaction, CashFlowEntry, PublicInvoice } from '../types';
+import { toPublicInvoice } from '../utils/invoice';
+
+function stripUndefined<T extends Record<string, any>>(obj: T): T {
+  const cleaned: Record<string, any> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned as T;
+}
 
 // Real-time listener for user's Materials
 export function subscribeToUserMaterials(
@@ -79,7 +90,7 @@ export function subscribeToUserTransactions(
 export async function saveUserMaterial(userId: string, material: Material): Promise<void> {
   const path = `users/${userId}/materials/${material.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'materials', material.id), material);
+    await setDoc(doc(db, 'users', userId, 'materials', material.id), stripUndefined(material));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -99,7 +110,7 @@ export async function deleteUserMaterial(userId: string, materialId: string): Pr
 export async function saveUserProduct(userId: string, product: Product): Promise<void> {
   const path = `users/${userId}/products/${product.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'products', product.id), product);
+    await setDoc(doc(db, 'users', userId, 'products', product.id), stripUndefined(product));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -115,7 +126,7 @@ export async function deleteUserProduct(userId: string, productId: string): Prom
   }
 }
 
-// Save a sale transaction and update deducted materials in batch for this user
+// Save a sale transaction, publish public invoice lookup, and update deducted materials in batch
 export async function saveUserSaleTransaction(
   userId: string,
   transaction: SaleTransaction,
@@ -124,20 +135,88 @@ export async function saveUserSaleTransaction(
   const path = `users/${userId}/transactions/${transaction.id}`;
   try {
     const batch = writeBatch(db);
-    
-    // 1. Write the transaction
-    const trxRef = doc(db, 'users', userId, 'transactions', transaction.id);
-    batch.set(trxRef, transaction);
 
-    // 2. Write updated materials
+    // 1. Write the private user transaction (without undefined properties)
+    const trxRef = doc(db, 'users', userId, 'transactions', transaction.id);
+    batch.set(trxRef, stripUndefined(transaction));
+
+    // 2. Publish sanitized public invoice lookup doc by unique invoiceNumber
+    const normalizedInvoice = transaction.invoiceNumber.trim().toUpperCase();
+    if (/^[a-zA-Z0-9_-]+$/.test(normalizedInvoice)) {
+      const publicRef = doc(db, 'public_invoices', normalizedInvoice);
+      batch.set(publicRef, stripUndefined(toPublicInvoice(transaction, userId)));
+    }
+
+    // 3. Write updated materials
     for (const mat of updatedMaterials) {
       const matRef = doc(db, 'users', userId, 'materials', mat.id);
-      batch.set(matRef, mat);
+      batch.set(matRef, stripUndefined(mat));
     }
 
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// Delete a user transaction and its public invoice lookup record if owned by user
+export async function deleteUserTransaction(
+  userId: string,
+  transactionId: string,
+  invoiceNumber?: string
+): Promise<void> {
+  const path = `users/${userId}/transactions/${transactionId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', userId, 'transactions', transactionId));
+
+    if (invoiceNumber) {
+      const normalized = invoiceNumber.trim().toUpperCase();
+      if (/^[a-zA-Z0-9_-]+$/.test(normalized)) {
+        const publicRef = doc(db, 'public_invoices', normalized);
+        const publicSnap = await getDoc(publicRef);
+        if (publicSnap.exists() && publicSnap.data()?.ownerId === userId) {
+          batch.delete(publicRef);
+        }
+      }
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// Publish/sync an existing transaction to public_invoices so it can be verified online
+export async function syncPublicInvoice(userId: string, transaction: SaleTransaction): Promise<void> {
+  const normalized = transaction.invoiceNumber.trim().toUpperCase();
+  if (!/^[a-zA-Z0-9_-]+$/.test(normalized)) return;
+  const path = `public_invoices/${normalized}`;
+  try {
+    const publicRef = doc(db, 'public_invoices', normalized);
+    const snap = await getDoc(publicRef);
+    if (!snap.exists()) {
+      await setDoc(publicRef, stripUndefined(toPublicInvoice(transaction, userId)));
+    }
+  } catch (error) {
+    console.warn(`Syncing public invoice (${path}) skipped:`, error);
+  }
+}
+
+// Public lookup by exact unique invoiceNumber (accessible on website without login)
+export async function getPublicInvoiceByNumber(invoiceNumber: string): Promise<PublicInvoice | null> {
+  const normalized = invoiceNumber.trim().toUpperCase();
+  if (!normalized || normalized.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(normalized)) {
+    return null;
+  }
+  const path = `public_invoices/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'public_invoices', normalized));
+    if (!snap.exists()) return null;
+    return snap.data() as PublicInvoice;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return null;
   }
 }
 
@@ -167,7 +246,7 @@ export function subscribeToUserCashFlow(
 export async function saveUserCashFlow(userId: string, entry: CashFlowEntry): Promise<void> {
   const path = `users/${userId}/cashflow/${entry.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'cashflow', entry.id), entry);
+    await setDoc(doc(db, 'users', userId, 'cashflow', entry.id), stripUndefined(entry));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -232,3 +311,40 @@ export async function saveUserProfile(userId: string, email: string): Promise<vo
   }
 }
 
+// Subscribe to user's saved product categories on users/{userId}
+export function subscribeToUserCategories(
+  userId: string,
+  onData: (categories: string[] | null) => void
+): Unsubscribe {
+  const path = `users/${userId}`;
+  return onSnapshot(
+    doc(db, 'users', userId),
+    (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (Array.isArray(data?.productCategories)) {
+          onData(data.productCategories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0));
+          return;
+        }
+      }
+      onData(null);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+// Save user's product categories list to users/{userId}
+export async function saveUserCategories(userId: string, categories: string[]): Promise<void> {
+  const path = `users/${userId}`;
+  try {
+    await setDoc(
+      doc(db, 'users', userId),
+      { productCategories: categories },
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}

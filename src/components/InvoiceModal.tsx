@@ -1,19 +1,49 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { SaleTransaction } from '../types';
 import { formatRupiah } from '../utils/calculator';
-import { Printer, X, CheckCircle2, ShoppingBag } from 'lucide-react';
+import { getWhatsAppShareLink, getInvoiceShareUrl } from '../utils/invoice';
+import { syncPublicInvoice } from '../services/firestoreService';
+import { Printer, X, CheckCircle2, MessageCircle, Link2, Check } from 'lucide-react';
 
 interface InvoiceModalProps {
   transaction: SaleTransaction | null;
   onClose: () => void;
+  userId?: string;
 }
 
-export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose }) => {
+export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose, userId }) => {
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (transaction && userId) {
+      syncPublicInvoice(userId, transaction).catch(() => {});
+    }
+  }, [transaction, userId]);
+
   if (!transaction) return null;
 
   const handlePrint = () => {
     window.print();
   };
+
+  const handleCopyLink = async () => {
+    const shareUrl = getInvoiceShareUrl(transaction.invoiceNumber);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
+  const handleWhatsAppPrepare = () => {
+    if (userId) {
+      syncPublicInvoice(userId, transaction).catch(() => {});
+    }
+  };
+
+  const waLink = getWhatsAppShareLink(transaction);
 
   const formattedDate = new Date(transaction.date).toLocaleDateString('id-ID', {
     weekday: 'long',
@@ -29,22 +59,44 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
       <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden print:shadow-none print:w-full print:max-w-none print:p-0 cursor-default" onClick={(e) => e.stopPropagation()}>
         
         {/* Modal Header (Hidden on print) */}
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-5 py-3.5 print:hidden">
           <div className="flex items-center space-x-2">
-            <CheckCircle2 className="h-6 w-6 text-emerald-600" />
-            <h3 className="text-lg font-bold text-slate-800">Nota / Invoice Penjualan</h3>
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+            <h3 className="text-base sm:text-lg font-bold text-slate-800 whitespace-nowrap">Nota / Invoice</h3>
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center flex-wrap gap-2">
             <button
+              type="button"
+              onClick={handleCopyLink}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              title="Salin link cek invoice"
+            >
+              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Link2 className="h-3.5 w-3.5 text-slate-500" />}
+              {copiedLink ? 'Tersalin' : 'Salin Link'}
+            </button>
+            <a
+              href={waLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleWhatsAppPrepare}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Share WhatsApp
+            </a>
+            <button
+              type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-md hover:bg-indigo-700 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Printer className="h-4 w-4" />
               Cetak / PDF
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="rounded-xl p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors cursor-pointer"
+              aria-label="Tutup"
             >
               <X className="h-5 w-5" />
             </button>
@@ -65,10 +117,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
                 <span className="font-medium">Tanggal: {formattedDate}</span>
               </div>
               <div className="text-right">
-                <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 mb-0.5">
-                  Lunas ({transaction.paymentMethod})
+                <span className="inline-block text-[11px] font-semibold text-emerald-700 mb-0.5">
+                  Lunas · {transaction.paymentMethod}
                 </span>
-                <p className="text-sm font-extrabold text-slate-900 tracking-tight">{transaction.invoiceNumber}</p>
+                <p className="text-sm font-extrabold font-mono tabular-nums text-slate-900 tracking-tight">{transaction.invoiceNumber}</p>
               </div>
             </div>
           </div>
@@ -79,7 +131,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
               <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Kepada Pelanggan:</span>
               <p className="font-bold text-slate-800 text-base">{transaction.customerName || 'Pelanggan Umum'}</p>
               {transaction.customerPhone && (
-                <p className="text-xs text-slate-600">Telp: {transaction.customerPhone}</p>
+                <p className="text-xs text-slate-600 tabular-nums">Telp: {transaction.customerPhone}</p>
               )}
             </div>
             <div className="text-right">
@@ -102,16 +154,16 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
               {transaction.items.map((item, idx) => (
                 <tr key={idx} className="hover:bg-slate-50">
                   <td className="py-3 px-2 font-medium text-slate-800">{item.productName}</td>
-                  <td className="py-3 px-2 text-center text-slate-600">{item.quantity}</td>
-                  <td className="py-3 px-2 text-right text-slate-600">{formatRupiah(item.sellingPrice)}</td>
-                  <td className="py-3 px-2 text-right font-semibold text-slate-900">{formatRupiah(item.subtotal)}</td>
+                  <td className="py-3 px-2 text-center text-slate-600 tabular-nums">{item.quantity}</td>
+                  <td className="py-3 px-2 text-right text-slate-600 tabular-nums">{formatRupiah(item.sellingPrice)}</td>
+                  <td className="py-3 px-2 text-right font-semibold text-slate-900 tabular-nums">{formatRupiah(item.subtotal)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
           {/* Totals Summary */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col items-end space-y-2">
+          <div className="border-t border-slate-200 pt-4 flex flex-col items-end space-y-2 tabular-nums">
             <div className="flex justify-between w-64 text-sm text-slate-600">
               <span>Total Item:</span>
               <span className="font-medium">{transaction.items.reduce((acc, i) => acc + i.quantity, 0)} Pcs</span>
@@ -137,6 +189,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
           {/* Footer note */}
           <div className="mt-10 border-t border-dashed border-slate-200 pt-6 text-center text-xs text-slate-400">
             <p>Terima kasih atas kepercayaan Anda berbelanja di JualJual.</p>
+            <p className="mt-1">Cek keaslian invoice di website dengan nomor unik: <span className="font-mono font-semibold text-slate-600">{transaction.invoiceNumber}</span></p>
             <p className="mt-1">Barang yang sudah dibeli tidak dapat ditukar atau dikembalikan.</p>
           </div>
         </div>
@@ -144,6 +197,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
         {/* Modal Footer (Hidden on print) */}
         <div className="bg-slate-50 px-6 py-3 border-t border-slate-100 flex justify-end print:hidden">
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl bg-slate-200 px-5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-300 transition-colors cursor-pointer"
           >

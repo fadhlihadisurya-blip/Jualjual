@@ -8,6 +8,7 @@
         "uid": { "type": "string" },
         "email": { "type": "string" },
         "storeName": { "type": "string" },
+        "productCategories": { "type": "array" },
         "createdAt": { "type": "string" }
       },
       "required": ["uid", "email"]
@@ -63,6 +64,24 @@
       },
       "required": ["id", "invoiceNumber", "date", "customerName", "items", "totalAmount", "totalModal", "totalProfit", "paymentMethod"]
     },
+    "PublicInvoice": {
+      "title": "PublicInvoice",
+      "description": "Ringkasan invoice publik tanpa PII atau data modal HPP untuk verifikasi nomor invoice unik di website",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Tunai", "Transfer Bank", "QRIS", "E-Wallet"] },
+        "cashTendered": { "type": "number" },
+        "changeAmount": { "type": "number" }
+      },
+      "required": ["invoiceNumber", "transactionId", "ownerId", "date", "customerName", "items", "totalAmount", "paymentMethod"]
+    },
     "CashFlow": {
       "title": "CashFlow",
       "description": "Catatan uang masuk dan uang keluar kas",
@@ -98,6 +117,10 @@
     "/users/{userId}/cashflow/{entryId}": {
       "schema": "CashFlow",
       "description": "Subkoleksi catatan arus kas masuk dan keluar spesifik per pengguna"
+    },
+    "/public_invoices/{invoiceNumber}": {
+      "schema": "PublicInvoice",
+      "description": "Koleksi lookup invoice publik berdasarkan nomor invoice unik (hanya get by exact ID, tanpa list)"
     }
   }
 }

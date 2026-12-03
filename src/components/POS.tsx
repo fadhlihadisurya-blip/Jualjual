@@ -4,6 +4,7 @@ import { calculateProductHPP, calculateProductProfit, formatRupiah } from '../ut
 import { ShoppingCart, Plus, Minus, Trash2, Search, CheckCircle, AlertTriangle, Printer, User, X, PlusCircle, MinusCircle, Edit3, Banknote } from 'lucide-react';
 import { saveUserSaleTransaction, saveUserMaterial } from '../services/firestoreService';
 import { MaterialSelect } from './MaterialSelect';
+import { generateUniqueInvoiceNumber } from '../utils/invoice';
 
 interface POSProps {
   products: Product[];
@@ -186,10 +187,8 @@ export const POS: React.FC<POSProps> = ({ products, materials, setMaterials, tra
     });
     setMaterials(updatedMaterials);
 
-    // Create transaction record
-    const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
-    const randomSeq = String(transactions.length + 1).padStart(3, '0');
-    const invoiceNumber = `INV-${dateStr}-${randomSeq}`;
+    // Create transaction record with globally unique invoice number
+    const invoiceNumber = generateUniqueInvoiceNumber(transactions.map(t => t.invoiceNumber));
 
     const transactionItems = cart.map(item => {
       const unitCost = getItemHPP(item);
@@ -199,6 +198,7 @@ export const POS: React.FC<POSProps> = ({ products, materials, setMaterials, tra
       return {
         productId: item.product.id,
         productName: item.product.name,
+        category: item.product.category,
         quantity: item.quantity,
         sellingPrice,
         unitCost,
@@ -219,8 +219,7 @@ export const POS: React.FC<POSProps> = ({ products, materials, setMaterials, tra
       totalModal: totalCartModal,
       totalProfit: totalCartProfit,
       paymentMethod,
-      cashTendered: paymentMethod === 'Tunai' ? cashTendered : undefined,
-      changeAmount: paymentMethod === 'Tunai' ? changeAmount : undefined
+      ...(paymentMethod === 'Tunai' ? { cashTendered, changeAmount } : {})
     };
 
     setTransactions([newTransaction, ...transactions]);

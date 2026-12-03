@@ -1,6 +1,19 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -11,6 +24,35 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPublicInvoice(data, invoiceNumber) {
+      return data.keys().hasAll(['invoiceNumber', 'transactionId', 'ownerId', 'date', 'customerName', 'items', 'totalAmount', 'paymentMethod'])
+        && data.keys().hasOnly(['invoiceNumber', 'transactionId', 'ownerId', 'date', 'customerName', 'items', 'totalAmount', 'paymentMethod', 'cashTendered', 'changeAmount'])
+        && data.invoiceNumber is string
+        && data.invoiceNumber == invoiceNumber
+        && data.invoiceNumber.size() >= 3
+        && data.invoiceNumber.size() <= 64
+        && data.transactionId is string
+        && data.transactionId.size() > 0
+        && data.transactionId.size() <= 128
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.date is string
+        && data.date.size() > 0
+        && data.date.size() <= 64
+        && data.customerName is string
+        && data.customerName.size() >= 1
+        && data.customerName.size() <= 120
+        && data.items is list
+        && data.items.size() > 0
+        && data.items.size() <= 100
+        && data.totalAmount is number
+        && data.totalAmount >= 0
+        && data.paymentMethod in ['Tunai', 'Transfer Bank', 'QRIS', 'E-Wallet']
+        && (!('cashTendered' in data) || (data.cashTendered is number && data.cashTendered >= 0))
+        && (!('changeAmount' in data) || (data.changeAmount is number && data.changeAmount >= 0));
     }
 
     // User profile and subcollections strictly isolated per user
@@ -42,14 +84,27 @@ service cloud.firestore {
       }
     }
 
+    // Public invoice verification by exact unique invoiceNumber (no list/scraping allowed, no PII stored)
+    match /public_invoices/{invoiceNumber} {
+      allow list: if false;
+      allow get: if isValidId(invoiceNumber);
+      allow create: if isSignedIn()
+        && isValidId(invoiceNumber)
+        && isValidPublicInvoice(incoming(), invoiceNumber)
+        && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(invoiceNumber)
+        && isValidPublicInvoice(incoming(), invoiceNumber)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId;
+      allow delete: if isSignedIn()
+        && isValidId(invoiceNumber)
+        && existing().ownerId == request.auth.uid;
+    }
+
     // Connection testing doc
     match /test/{docId} {
       allow read, write: if true;
-    }
-
-    // Default deny catch-all
-    match /{document=**} {
-      allow read, write: if false;
     }
   }
 }
