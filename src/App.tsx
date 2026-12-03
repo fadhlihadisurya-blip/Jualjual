@@ -241,7 +241,7 @@ export default function App() {
       />
 
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+      <main className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 ${activeInvoiceTransaction ? 'print:hidden' : ''}`}>
         {effectiveTab === 'invoice-check' && (
           <InvoiceLookup
             initialInvoiceNumber={lookupInvoiceNumber}

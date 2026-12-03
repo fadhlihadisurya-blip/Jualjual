@@ -106,8 +106,29 @@ export const InvoiceLookup: React.FC<InvoiceLookupProps> = ({
   };
 
   const handlePrint = () => {
+    if (!foundInvoice) {
+      window.print();
+      return;
+    }
+    const prevTitle = document.title;
+    document.title = `Invoice-${foundInvoice.invoiceNumber}`;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restore);
+    };
+    window.addEventListener('afterprint', restore);
     window.print();
+    setTimeout(restore, 1000);
   };
+
+  useEffect(() => {
+    if (!foundInvoice) return;
+    const prevTitle = document.title;
+    document.title = `Invoice-${foundInvoice.invoiceNumber}`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [foundInvoice]);
 
   const viewTrx = foundInvoice ? publicInvoiceToViewTransaction(foundInvoice) : null;
 
@@ -315,7 +336,7 @@ export const InvoiceLookup: React.FC<InvoiceLookupProps> = ({
           </div>
 
           {/* Printable Receipt Content */}
-          <div className="p-6 sm:p-8 text-slate-800 bg-white">
+          <div className="p-6 sm:p-8 print:p-10 text-slate-800 bg-white">
             <div className="border-b border-slate-200 pb-3 mb-4 flex flex-col items-center text-center">
               <img
                 src="/assets/aistudio/photo_2026-11-01_17-27-01_f9a4aa07.jpg"

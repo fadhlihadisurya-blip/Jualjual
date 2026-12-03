@@ -31,12 +31,27 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
       syncPublicInvoice(userId, transaction).catch(() => {});
     }
     setWaShareNotice(null);
+
+    if (!transaction) return;
+    const prevTitle = document.title;
+    document.title = `Invoice-${transaction.invoiceNumber}`;
+    return () => {
+      document.title = prevTitle;
+    };
   }, [transaction, userId]);
 
   if (!transaction) return null;
 
   const handlePrint = () => {
+    const prevTitle = document.title;
+    document.title = `Invoice-${transaction.invoiceNumber}`;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restore);
+    };
+    window.addEventListener('afterprint', restore);
     window.print();
+    setTimeout(restore, 1000);
   };
 
   const handleCopyLink = async () => {
@@ -199,7 +214,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ transaction, onClose
         )}
 
         {/* Printable Invoice Body */}
-        <div className="p-5 sm:p-8 print:p-6 text-slate-800 bg-white">
+        <div className="p-5 sm:p-8 print:p-10 text-slate-800 bg-white">
           {/* Company / Brand Header with Centered Logo & Invoice Number on Bottom Right */}
           <div className="border-b border-slate-200 pb-3 mb-4 flex flex-col items-center text-center">
             <img
