@@ -44,6 +44,33 @@
       },
       "required": ["id", "name", "category", "sellingPrice", "materials"]
     },
+    "PublicProduct": {
+      "title": "PublicProduct",
+      "description": "Katalog produk etalase publik untuk pembeli tanpa data bahan baku atau harga modal HPP",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "sellingPrice": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "name", "category", "sellingPrice", "ownerId"]
+    },
+    "PublicStoreConfig": {
+      "title": "PublicStoreConfig",
+      "description": "Pengaturan etalase toko publik termasuk nomor WhatsApp pemesanan penjual",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sellerWhatsapp": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "storeName", "sellerWhatsapp"]
+    },
     "SaleTransaction": {
       "title": "SaleTransaction",
       "description": "Riwayat transaksi penjualan, rincian item, modal HPP, laba, dan pembayaran milik user",
@@ -117,6 +144,14 @@
     "/users/{userId}/cashflow/{entryId}": {
       "schema": "CashFlow",
       "description": "Subkoleksi catatan arus kas masuk dan keluar spesifik per pengguna"
+    },
+    "/public_catalog/{productId}": {
+      "schema": "PublicProduct",
+      "description": "Koleksi katalog etalase publik untuk pembeli tanpa informasi harga modal"
+    },
+    "/public_store/{docId}": {
+      "schema": "PublicStoreConfig",
+      "description": "Pengaturan etalase publik seperti nomor WhatsApp penjual"
     },
     "/public_invoices/{invoiceNumber}": {
       "schema": "PublicInvoice",

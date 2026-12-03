@@ -1,6 +1,18 @@
 import React from 'react';
 import { TabType, Material } from '../types';
-import { LayoutDashboard, ShoppingCart, PackageOpen, Boxes, FileText, AlertTriangle, Sparkles, User as UserIcon, LogIn, Wallet, FileSearch } from 'lucide-react';
+import {
+  LayoutDashboard,
+  ShoppingCart,
+  PackageOpen,
+  Boxes,
+  FileText,
+  AlertTriangle,
+  Sparkles,
+  User as UserIcon,
+  Wallet,
+  FileSearch,
+  Lock
+} from 'lucide-react';
 import { User } from 'firebase/auth';
 
 interface NavbarProps {
@@ -12,7 +24,8 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, currentUser, onOpenAuth }) => {
-  const lowStockCount = materials.filter(m => m.totalStock <= m.minStock).length;
+  const isSeller = Boolean(currentUser);
+  const lowStockCount = isSeller ? materials.filter(m => m.totalStock <= m.minStock).length : 0;
 
   const navItems = [
     { id: 'dashboard' as TabType, label: 'Dashboard', icon: LayoutDashboard },
@@ -23,15 +36,16 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
     { id: 'cashflow' as TabType, label: 'Arus Kas', icon: Wallet },
   ];
 
-  const showAppNav = Boolean(currentUser || materials.length > 0);
-
   return (
     <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 shadow-xs print:hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           
           {/* Logo & Brand */}
-          <div className="flex items-center space-x-3 cursor-pointer shrink-0" onClick={() => setTab('dashboard')}>
+          <div
+            className="flex items-center space-x-3 cursor-pointer shrink-0"
+            onClick={() => setTab(isSeller ? 'dashboard' : 'pos')}
+          >
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-200">
               <Sparkles className="h-6 w-6" />
             </div>
@@ -40,13 +54,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
                 JualJual
               </span>
               <span className="hidden sm:block text-[10px] font-medium text-slate-500 uppercase tracking-widest whitespace-nowrap">
-                POS & Kalkulator HPP
+                {isSeller ? 'POS & Kalkulator HPP' : 'Pemesanan Online'}
               </span>
             </div>
           </div>
 
-          {/* Navigation Tabs (only when logged in or in guest mode) */}
-          {showAppNav && (
+          {/* Navigation Tabs (Hanya tampil jika sudah login sebagai penjual) */}
+          {isSeller && (
             <nav className="hidden md:flex items-center space-x-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -74,9 +88,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
             </nav>
           )}
 
-          {/* Quick Stats, Cek Invoice & User Profile Button */}
-          <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
-            {showAppNav && lowStockCount > 0 && (
+          {/* Right Controls: Cek Invoice + Disguised Seller Login / Seller Account */}
+          <div className="flex items-center space-x-2 shrink-0">
+            {isSeller && lowStockCount > 0 && (
               <button
                 onClick={() => setTab('materials')}
                 className="hidden xl:flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 border border-rose-200 shadow-2xs hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -86,7 +100,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
               </button>
             )}
 
-            {/* Cek Invoice Button (always accessible on website) */}
+            {/* Back to Kasir quick button when buyer is on Cek Invoice page */}
+            {!isSeller && currentTab === 'invoice-check' && (
+              <button
+                onClick={() => setTab('pos')}
+                className="flex items-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ShoppingCart className="h-3.5 w-3.5" />
+                <span>Kasir</span>
+              </button>
+            )}
+
+            {/* Cek Invoice Button */}
             <button
               onClick={() => setTab('invoice-check')}
               className={`flex items-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
@@ -100,33 +125,32 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setTab, materials, c
               <span className="hidden sm:inline">Cek Invoice</span>
             </button>
 
-            {/* Auth Button */}
-            <button
-              onClick={onOpenAuth}
-              className={`flex items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                currentUser
-                  ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200'
-                  : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm shadow-indigo-200'
-              }`}
-            >
-              {currentUser ? (
-                <>
-                  <UserIcon className="h-4 w-4 text-indigo-600" />
-                  <span className="max-w-[100px] truncate">{currentUser.email?.split('@')[0]}</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-4 w-4" />
-                  <span>Masuk / Daftar</span>
-                </>
-              )}
-            </button>
+            {/* Seller Account Button (Disguised as a subtle quiet icon when logged out) */}
+            {isSeller ? (
+              <button
+                onClick={onOpenAuth}
+                className="flex items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
+                title="Pengaturan Akun Penjual"
+              >
+                <UserIcon className="h-4 w-4 text-indigo-600" />
+                <span className="max-w-[100px] truncate">{currentUser?.email?.split('@')[0]}</span>
+              </button>
+            ) : (
+              <button
+                onClick={onOpenAuth}
+                aria-label="Akses Penjual"
+                title="Akses Penjual"
+                className="p-2 rounded-xl text-slate-300 hover:text-slate-500 hover:bg-slate-100/70 transition-colors cursor-pointer shrink-0"
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      {showAppNav && (
+      {/* Mobile Bottom Navigation Bar (Hanya tampil jika sudah login sebagai penjual) */}
+      {isSeller && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-slate-200 px-1 py-2 flex justify-around items-center shadow-lg print:hidden">
           {navItems.map((item) => {
             const Icon = item.icon;

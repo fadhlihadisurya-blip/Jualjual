@@ -55,6 +55,42 @@ service cloud.firestore {
         && (!('changeAmount' in data) || (data.changeAmount is number && data.changeAmount >= 0));
     }
 
+    function isValidPublicProduct(data, productId) {
+      return data.keys().hasAll(['id', 'name', 'category', 'sellingPrice', 'ownerId'])
+        && data.keys().hasOnly(['id', 'name', 'category', 'description', 'imageUrl', 'sellingPrice', 'ownerId'])
+        && data.id is string
+        && data.id == productId
+        && data.id.size() > 0
+        && data.id.size() <= 128
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 150
+        && data.category is string
+        && data.category.size() > 0
+        && data.category.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2000))
+        && data.sellingPrice is number
+        && data.sellingPrice >= 0
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128;
+    }
+
+    function isValidPublicStoreConfig(data) {
+      return data.keys().hasAll(['ownerId', 'storeName', 'sellerWhatsapp'])
+        && data.keys().hasOnly(['ownerId', 'storeName', 'sellerWhatsapp', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.storeName is string
+        && data.storeName.size() > 0
+        && data.storeName.size() <= 120
+        && data.sellerWhatsapp is string
+        && data.sellerWhatsapp.size() <= 30
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     // User profile and subcollections strictly isolated per user
     match /users/{userId} {
       allow read, write: if isOwner(userId) && isValidId(userId);
@@ -82,6 +118,41 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow get, create, update, delete: if isOwner(userId) && isValidId(entryId);
       }
+    }
+
+    // Public storefront product catalog (no HPP/modal or PII exposed; writes restricted to owner)
+    match /public_catalog/{productId} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming(), productId)
+        && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming(), productId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId;
+      allow delete: if isSignedIn()
+        && isValidId(productId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Public store settings (e.g. seller order WhatsApp number)
+    match /public_store/{docId} {
+      allow list: if false;
+      allow get: if isValidId(docId);
+      allow create: if isSignedIn()
+        && isValidId(docId)
+        && isValidPublicStoreConfig(incoming())
+        && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(docId)
+        && isValidPublicStoreConfig(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId;
+      allow delete: if isSignedIn()
+        && isValidId(docId)
+        && existing().ownerId == request.auth.uid;
     }
 
     // Public invoice verification by exact unique invoiceNumber (no list/scraping allowed, no PII stored)

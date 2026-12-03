@@ -1,9 +1,26 @@
 import React, { useState, useMemo } from 'react';
 import { SaleTransaction, Product, TransactionItem } from '../types';
 import { formatRupiah } from '../utils/calculator';
-import { getWhatsAppShareLink } from '../utils/invoice';
+import { getWhatsAppShareLink, buildWhatsAppInvoiceText } from '../utils/invoice';
+import {
+  generateInvoiceJpgFile,
+  downloadInvoiceFile,
+  supportsNativeFileShare,
+} from '../utils/invoiceImage';
 import { syncPublicInvoice } from '../services/firestoreService';
-import { Search, Printer, DollarSign, TrendingUp, Wallet, Trash2, MessageCircle, AlertTriangle, Filter } from 'lucide-react';
+import {
+  Search,
+  Printer,
+  DollarSign,
+  TrendingUp,
+  Wallet,
+  Trash2,
+  MessageCircle,
+  AlertTriangle,
+  Filter,
+  Calendar,
+  X,
+} from 'lucide-react';
 
 interface ReportManagerProps {
   transactions: SaleTransaction[];
@@ -14,18 +31,36 @@ interface ReportManagerProps {
   userId?: string;
 }
 
+function toYearMonthKey(dateInput: string | Date): string {
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+function formatMonthLabel(yearMonth: string): string {
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (!y || !m) return yearMonth;
+  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export const ReportManager: React.FC<ReportManagerProps> = ({
   transactions,
   products,
   categories,
   onSelectTransaction,
   onDeleteTransaction,
-  userId
+  userId,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedPeriod, setSelectedPeriod] = useState<'all' | 'today' | 'week'>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [transactionToDelete, setTransactionToDelete] = useState<SaleTransaction | null>(null);
+  const [waNotice, setWaNotice] = useState<string | null>(null);
 
   const productCategoryMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -54,7 +89,17 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
     return Array.from(set);
   }, [categories, products, transactions, productCategoryMap]);
 
-  const now = new Date();
+  const currentMonthKey = toYearMonthKey(new Date());
+
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>([currentMonthKey]);
+    transactions.forEach((t) => {
+      const key = toYearMonthKey(t.date);
+      if (key) set.add(key);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions, currentMonthKey]);
+
   const filteredRows = useMemo(() => {
     return transactions
       .map((trx) => {
@@ -65,14 +110,9 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
 
         if (!matchesSearch) return null;
 
-        if (selectedPeriod === 'today') {
-          const tDate = new Date(trx.date);
-          if (tDate.toDateString() !== now.toDateString()) return null;
-        } else if (selectedPeriod === 'week') {
-          const tDate = new Date(trx.date);
-          const diffTime = Math.abs(now.getTime() - tDate.getTime());
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          if (diffDays > 7) return null;
+        if (selectedMonth !== 'all') {
+          const trxMonth = toYearMonthKey(trx.date);
+          if (trxMonth !== selectedMonth) return null;
         }
 
         const itemCategories = Array.from(new Set(trx.items.map(getItemCategory)));
@@ -84,7 +124,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
             displayAmount: trx.totalAmount,
             displayModal: trx.totalModal,
             displayProfit: trx.totalProfit,
-            isPartialCategoryMatch: false
+            isPartialCategoryMatch: false,
           };
         }
 
@@ -101,11 +141,11 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           displayAmount,
           displayModal,
           displayProfit,
-          isPartialCategoryMatch: matchedItems.length < trx.items.length
+          isPartialCategoryMatch: matchedItems.length < trx.items.length,
         };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null);
-  }, [transactions, searchTerm, selectedPeriod, selectedCategory, productCategoryMap]);
+  }, [transactions, searchTerm, selectedMonth, selectedCategory, productCategoryMap]);
 
   const totalRevenue = filteredRows.reduce((acc, row) => acc + row.displayAmount, 0);
   const totalModal = filteredRows.reduce((acc, row) => acc + row.displayModal, 0);
@@ -117,31 +157,114 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
     setTransactionToDelete(null);
   };
 
+  const handleShareRowToWhatsApp = async (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    trx: SaleTransaction
+  ) => {
+    if (userId) {
+      syncPublicInvoice(userId, trx).catch(() => {});
+    }
+
+    if (supportsNativeFileShare()) {
+      e.preventDefault();
+      try {
+        const jpgFile = await generateInvoiceJpgFile(trx);
+        await navigator.share({
+          files: [jpgFile],
+          title: `Invoice ${trx.invoiceNumber}`,
+          text: buildWhatsAppInvoiceText(trx),
+        });
+        setWaNotice(`Invoice ${trx.invoiceNumber} (JPG & rincian) siap dikirim ke WhatsApp.`);
+      } catch (err) {
+        const errorName = err instanceof Error ? err.name : '';
+        if (errorName !== 'AbortError') {
+          try {
+            const jpgFile = await generateInvoiceJpgFile(trx);
+            downloadInvoiceFile(jpgFile);
+            setWaNotice(`Gambar ${jpgFile.name} diunduh. Silakan lampirkan ke chat WhatsApp.`);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return;
+    }
+
+    setWaNotice(
+      `Gambar Invoice-${trx.invoiceNumber}.jpg otomatis diunduh. Lampirkan file JPG tersebut pada pesan WhatsApp.`
+    );
+    generateInvoiceJpgFile(trx)
+      .then((jpgFile) => {
+        downloadInvoiceFile(jpgFile);
+      })
+      .catch((err) => {
+        console.error('Failed to generate invoice JPG:', err);
+      });
+  };
+
+  const periodBadgeLabel = selectedMonth !== 'all' ? ` · ${formatMonthLabel(selectedMonth)}` : '';
+
   return (
     <div className="space-y-6 pb-20 md:pb-8">
-      
-      {/* Header & Metrics */}
+      {/* Header & Month Filter */}
       <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">Laporan Keuangan & Riwayat Penjualan</h1>
-          <p className="text-xs text-slate-500 mt-1">Pantau performa finansial, filter per kategori produk, bagikan, atau cetak ulang invoice pelanggan.</p>
+          <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">Laporan Keuangan &amp; Riwayat Penjualan</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Pantau performa finansial per bulan dan kategori produk, bagikan invoice JPG ke WhatsApp, atau cetak ulang nota.
+          </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {(['all', 'today', 'week'] as const).map((period) => (
-            <button
-              key={period}
-              onClick={() => setSelectedPeriod(period)}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                selectedPeriod === period
-                  ? 'bg-indigo-600 text-white shadow-md'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+        <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
+          <button
+            type="button"
+            onClick={() => setSelectedMonth('all')}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              selectedMonth === 'all'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Semua Bulan
+          </button>
+
+          <div
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 border transition-all ${
+              selectedMonth !== 'all'
+                ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                : 'bg-slate-100 border-transparent text-slate-700'
+            }`}
+          >
+            <Calendar className="h-4 w-4 text-indigo-600 shrink-0" />
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Pilih Bulan Laporan Keuangan"
+              className="bg-transparent text-xs font-bold focus:outline-hidden cursor-pointer pr-1"
             >
-              {period === 'all' ? 'Semua Waktu' : period === 'today' ? 'Hari Ini' : '7 Hari Terakhir'}
-            </button>
-          ))}
+              <option value="all">Pilih Bulan...</option>
+              {availableMonths.map((ym) => (
+                <option key={ym} value={ym}>
+                  {formatMonthLabel(ym)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
+
+      {waNotice && (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-medium text-emerald-800 flex items-center justify-between gap-3">
+          <span>{waNotice}</span>
+          <button
+            type="button"
+            onClick={() => setWaNotice(null)}
+            className="text-emerald-600 hover:text-emerald-900 cursor-pointer shrink-0"
+            aria-label="Tutup notifikasi"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -149,6 +272,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Total Pendapatan {selectedCategory !== 'Semua' ? `· ${selectedCategory}` : ''}
+              {periodBadgeLabel}
             </span>
             <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{formatRupiah(totalRevenue)}</h3>
           </div>
@@ -161,6 +285,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Total Modal (HPP) {selectedCategory !== 'Semua' ? `· ${selectedCategory}` : ''}
+              {periodBadgeLabel}
             </span>
             <h3 className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{formatRupiah(totalModal)}</h3>
           </div>
@@ -173,6 +298,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Total Laba Bersih {selectedCategory !== 'Semua' ? `· ${selectedCategory}` : ''}
+              {periodBadgeLabel}
             </span>
             <h3 className="text-2xl font-extrabold text-emerald-600 mt-1 tabular-nums">+{formatRupiah(totalProfit)}</h3>
           </div>
@@ -239,8 +365,8 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-500 uppercase">
-                <th className="py-4 px-6">No. Invoice & Pelanggan</th>
-                <th className="py-4 px-4">Tanggal & Waktu</th>
+                <th className="py-4 px-6">No. Invoice &amp; Pelanggan</th>
+                <th className="py-4 px-4">Tanggal &amp; Waktu</th>
                 <th className="py-4 px-4">Metode</th>
                 <th className="py-4 px-4 text-right">Pendapatan</th>
                 <th className="py-4 px-4 text-right">Laba Bersih</th>
@@ -251,7 +377,9 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
               {filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-12 text-slate-400">
-                    Tidak ada riwayat transaksi ditemukan{selectedCategory !== 'Semua' ? ` untuk kategori "${selectedCategory}"` : ''}.
+                    Tidak ada riwayat transaksi ditemukan
+                    {selectedMonth !== 'all' ? ` pada bulan ${formatMonthLabel(selectedMonth)}` : ''}
+                    {selectedCategory !== 'Semua' ? ` untuk kategori "${selectedCategory}"` : ''}.
                   </td>
                 </tr>
               ) : (
@@ -271,7 +399,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
                         month: 'short',
                         year: 'numeric',
                         hour: '2-digit',
-                        minute: '2-digit'
+                        minute: '2-digit',
                       })}
                     </td>
                     <td className="py-4 px-4 text-xs font-semibold text-indigo-700">
@@ -303,11 +431,9 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
                           href={getWhatsAppShareLink(trx)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onClick={() => {
-                            if (userId) syncPublicInvoice(userId, trx).catch(() => {});
-                          }}
-                          title="Bagikan Invoice ke WhatsApp"
-                          aria-label="Bagikan Invoice ke WhatsApp"
+                          onClick={(e) => handleShareRowToWhatsApp(e, trx)}
+                          title="Bagikan Invoice (JPG) ke WhatsApp"
+                          aria-label="Bagikan Invoice (JPG) ke WhatsApp"
                           className="p-2 rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer inline-flex items-center justify-center"
                         >
                           <MessageCircle className="h-4 w-4" />
@@ -372,7 +498,6 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
           </div>
         </div>
       )}
-
     </div>
   );
 };

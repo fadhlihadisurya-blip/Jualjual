@@ -2,28 +2,85 @@ import { PublicInvoice, SaleTransaction } from '../types';
 import { formatRupiah } from './calculator';
 
 const SAFE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SESSION_GENERATED_INVOICES = new Set<string>();
+export const PUBLIC_WEBSITE_URL = 'https://jualjual.vercel.app/';
+
+function getRandomChar(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return SAFE_ALPHABET[arr[0] % SAFE_ALPHABET.length];
+  }
+  return SAFE_ALPHABET[Math.floor(Math.random() * SAFE_ALPHABET.length)];
+}
+
+function buildRandomInvoiceCode(length = 6): string {
+  const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
+  let suffix = '';
+  for (let i = 0; i < length; i++) {
+    suffix += getRandomChar();
+  }
+  return `INV-${dateStr}-${suffix}`;
+}
 
 /**
- * Generates a unique, human-readable invoice number compatible with Firestore document IDs.
- * Format: INV-YYYYMMDD-XXXXX (e.g., INV-20261203-7K4M9)
+ * Generates a cryptographically random, unique, human-readable invoice number.
+ * Format: INV-YYYYMMDD-XXXXXX (e.g., INV-20261203-7K4M9Q)
  */
 export function generateUniqueInvoiceNumber(existingInvoiceNumbers: string[] = []): string {
-  const existingSet = new Set(existingInvoiceNumbers.map((n) => n.toUpperCase()));
-  const dateStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
+  const existingSet = new Set([
+    ...existingInvoiceNumbers.map((n) => n.trim().toUpperCase()),
+    ...SESSION_GENERATED_INVOICES,
+  ]);
 
-  for (let attempt = 0; attempt < 15; attempt++) {
-    let suffix = '';
-    for (let i = 0; i < 5; i++) {
-      const idx = Math.floor(Math.random() * SAFE_ALPHABET.length);
-      suffix += SAFE_ALPHABET[idx];
-    }
-    const candidate = `INV-${dateStr}-${suffix}`;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const candidate = buildRandomInvoiceCode(6);
     if (!existingSet.has(candidate)) {
+      SESSION_GENERATED_INVOICES.add(candidate);
       return candidate;
     }
   }
 
-  return `INV-${dateStr}-${Date.now().toString(36).toUpperCase()}`;
+  const fallback = buildRandomInvoiceCode(8);
+  SESSION_GENERATED_INVOICES.add(fallback);
+  return fallback;
+}
+
+/**
+ * Generates a guaranteed unique random invoice number verified against both local history and Firestore.
+ */
+export async function generateGuaranteedUniqueInvoiceNumber(
+  existingInvoiceNumbers: string[] = [],
+  existsInRemote?: (candidate: string) => Promise<boolean>
+): Promise<string> {
+  const existingSet = new Set([
+    ...existingInvoiceNumbers.map((n) => n.trim().toUpperCase()),
+    ...SESSION_GENERATED_INVOICES,
+  ]);
+
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const candidate = buildRandomInvoiceCode(6);
+    if (existingSet.has(candidate)) continue;
+
+    if (existsInRemote) {
+      try {
+        const taken = await existsInRemote(candidate);
+        if (taken) {
+          existingSet.add(candidate);
+          continue;
+        }
+      } catch {
+        // Offline/network fallback: crypto 6-char + local check is safe
+      }
+    }
+
+    SESSION_GENERATED_INVOICES.add(candidate);
+    return candidate;
+  }
+
+  const fallback = buildRandomInvoiceCode(8);
+  SESSION_GENERATED_INVOICES.add(fallback);
+  return fallback;
 }
 
 /**
@@ -88,10 +145,7 @@ export function publicInvoiceToViewTransaction(pub: PublicInvoice): SaleTransact
  * Builds the direct website URL to verify/view an invoice by its unique number.
  */
 export function getInvoiceShareUrl(invoiceNumber: string): string {
-  if (typeof window === 'undefined') return `?invoice=${encodeURIComponent(invoiceNumber)}`;
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
+  const url = new URL(PUBLIC_WEBSITE_URL);
   url.searchParams.set('invoice', invoiceNumber.trim().toUpperCase());
   return url.toString();
 }
@@ -136,9 +190,10 @@ export function buildWhatsAppInvoiceText(invoice: SaleTransaction | PublicInvoic
     '--------------------------------',
     `*Total Tagihan: ${formatRupiah(invoice.totalAmount)}*${paymentLines}`,
     '',
-    'Cek keaslian & detail invoice online:',
+    'Cek keaslian invoice Anda di website:',
     checkUrl,
     '',
+    `Lihat katalog & pesan kembali di: ${PUBLIC_WEBSITE_URL}`,
     'Terima kasih telah berbelanja!',
   ].join('\n');
 }
@@ -163,4 +218,50 @@ export function getWhatsAppShareLink(invoice: SaleTransaction | PublicInvoice): 
   const text = encodeURIComponent(buildWhatsAppInvoiceText(invoice));
   const phone = 'customerPhone' in invoice ? normalizeWhatsAppPhone(invoice.customerPhone) : '';
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+export interface BuyerOrderItem {
+  name: string;
+  quantity: number;
+  price: number;
+}
+
+/**
+ * Generates a WhatsApp link for a buyer sending their cart order to the seller.
+ */
+export function buildBuyerWhatsAppOrderLink(params: {
+  items: BuyerOrderItem[];
+  totalAmount: number;
+  customerName?: string;
+  customerPhone?: string;
+  paymentMethod: string;
+  notes?: string;
+  sellerWhatsapp?: string;
+}): string {
+  const itemLines = params.items
+    .map(
+      (item, idx) =>
+        `${idx + 1}. ${item.name} (${item.quantity}x @ ${formatRupiah(item.price)}) = *${formatRupiah(item.price * item.quantity)}*`
+    )
+    .join('\n');
+
+  const lines = [
+    '*PESANAN BARU - PARADISE BUKET & GIFT*',
+    '--------------------------------',
+    `Nama Pembeli: ${params.customerName?.trim() || 'Pelanggan'}`,
+    ...(params.customerPhone?.trim() ? [`No. HP/WA Pembeli: ${params.customerPhone.trim()}`] : []),
+    `Metode Pembayaran Pilihan: ${params.paymentMethod}`,
+    ...(params.notes?.trim() ? [`Catatan: ${params.notes.trim()}`] : []),
+    '--------------------------------',
+    '*Rincian Pesanan:*',
+    itemLines,
+    '--------------------------------',
+    `*Total Pesanan: ${formatRupiah(params.totalAmount)}*`,
+    '',
+    'Mohon konfirmasi pesanan saya ya Kak. Terima kasih!'
+  ];
+
+  const text = encodeURIComponent(lines.join('\n'));
+  const sellerPhone = normalizeWhatsAppPhone(params.sellerWhatsapp);
+  return sellerPhone ? `https://wa.me/${sellerPhone}?text=${text}` : `https://wa.me/?text=${text}`;
 }

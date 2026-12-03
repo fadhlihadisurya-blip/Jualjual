@@ -78,6 +78,13 @@ export interface PublicInvoice {
   changeAmount?: number;
 }
 
+export interface PublicStoreConfig {
+  ownerId: string;
+  storeName: string;
+  sellerWhatsapp: string;
+  updatedAt?: string;
+}
+
 export interface CashFlowEntry {
   id: string;
   date: string; // ISO string

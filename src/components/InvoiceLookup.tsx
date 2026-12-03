@@ -5,9 +5,16 @@ import { getPublicInvoiceByNumber } from '../services/firestoreService';
 import {
   getInvoiceShareUrl,
   getWhatsAppShareLink,
+  buildWhatsAppInvoiceText,
   publicInvoiceToViewTransaction,
   toPublicInvoice,
+  PUBLIC_WEBSITE_URL,
 } from '../utils/invoice';
+import {
+  generateInvoiceJpgFile,
+  downloadInvoiceFile,
+  supportsNativeFileShare,
+} from '../utils/invoiceImage';
 import {
   Search,
   ShieldCheck,
@@ -18,6 +25,7 @@ import {
   AlertCircle,
   FileSearch,
   ArrowLeft,
+  ImageDown,
 } from 'lucide-react';
 
 interface InvoiceLookupProps {
@@ -102,6 +110,50 @@ export const InvoiceLookup: React.FC<InvoiceLookupProps> = ({
   };
 
   const viewTrx = foundInvoice ? publicInvoiceToViewTransaction(foundInvoice) : null;
+
+  const handleDownloadJpg = async () => {
+    if (!viewTrx) return;
+    try {
+      const jpgFile = await generateInvoiceJpgFile(viewTrx);
+      downloadInvoiceFile(jpgFile);
+    } catch (err) {
+      console.error('Failed to generate JPG:', err);
+    }
+  };
+
+  const handleShareWhatsApp = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!viewTrx) return;
+    if (supportsNativeFileShare()) {
+      e.preventDefault();
+      try {
+        const jpgFile = await generateInvoiceJpgFile(viewTrx);
+        await navigator.share({
+          files: [jpgFile],
+          title: `Invoice ${viewTrx.invoiceNumber}`,
+          text: buildWhatsAppInvoiceText(viewTrx),
+        });
+      } catch (err) {
+        const errorName = err instanceof Error ? err.name : '';
+        if (errorName !== 'AbortError') {
+          try {
+            const jpgFile = await generateInvoiceJpgFile(viewTrx);
+            downloadInvoiceFile(jpgFile);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return;
+    }
+
+    generateInvoiceJpgFile(viewTrx)
+      .then((jpgFile) => {
+        downloadInvoiceFile(jpgFile);
+      })
+      .catch((err) => {
+        console.error('Failed to generate JPG:', err);
+      });
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-20 md:pb-10">
@@ -233,14 +285,23 @@ export const InvoiceLookup: React.FC<InvoiceLookupProps> = ({
                 {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Link2 className="h-3.5 w-3.5 text-slate-500" />}
                 {copiedLink ? 'Tersalin' : 'Salin Link'}
               </button>
+              <button
+                type="button"
+                onClick={handleDownloadJpg}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ImageDown className="h-3.5 w-3.5 text-indigo-600" />
+                Unduh JPG
+              </button>
               <a
                 href={getWhatsAppShareLink(viewTrx)}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={handleShareWhatsApp}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <MessageCircle className="h-4 w-4" />
-                Share WhatsApp
+                Share WA + JPG
               </a>
               <button
                 type="button"
@@ -341,9 +402,22 @@ export const InvoiceLookup: React.FC<InvoiceLookupProps> = ({
               </div>
             </div>
 
-            <div className="mt-10 border-t border-dashed border-slate-200 pt-6 text-center text-xs text-slate-400">
-              <p>Terima kasih atas kepercayaan Anda berbelanja di JualJual.</p>
-              <p className="mt-1">Barang yang sudah dibeli tidak dapat ditukar atau dikembalikan.</p>
+            <div className="mt-8 border-t border-dashed border-slate-200 pt-5 text-center text-xs text-slate-500 space-y-1">
+              <p className="font-medium text-slate-600">Terima kasih atas kepercayaan Anda berbelanja bersama kami.</p>
+              <p>
+                Cek keaslian invoice &amp; lihat katalog produk kami di website:{' '}
+                <a
+                  href={PUBLIC_WEBSITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-indigo-600 hover:underline"
+                >
+                  {PUBLIC_WEBSITE_URL}
+                </a>
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Nomor Unik Invoice: <span className="font-mono font-semibold text-slate-600">{foundInvoice.invoiceNumber}</span> · Barang yang sudah dibeli tidak dapat ditukar atau dikembalikan.
+              </p>
             </div>
           </div>
         </div>
