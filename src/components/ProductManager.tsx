@@ -13,10 +13,19 @@ import {
   Image as ImageIcon,
   Tag,
   AlertTriangle,
-  FolderPlus
+  FolderPlus,
+  LayoutGrid,
+  Grid3X3,
+  List,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { saveUserProduct, deleteUserProduct, saveUserMaterial } from '../services/firestoreService';
 import { MaterialSelect } from './MaterialSelect';
+
+type ProductCatalogViewMode = 'medium' | 'small' | 'list';
+type BuyerVisibilityFilter = 'all' | 'active' | 'inactive';
+const DEFAULT_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600';
 
 interface ProductManagerProps {
   products: Product[];
@@ -39,6 +48,18 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('Semua');
+  const [visibilityFilter, setVisibilityFilter] = useState<BuyerVisibilityFilter>('all');
+  const [viewMode, setViewMode] = useState<ProductCatalogViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('products_catalog_view_mode');
+      if (saved === 'medium' || saved === 'small' || saved === 'list') {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'medium';
+  });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -60,6 +81,30 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
   const [imageUrl, setImageUrl] = useState('');
   const [sellingPrice, setSellingPrice] = useState<number>(100000);
   const [selectedMaterials, setSelectedMaterials] = useState<ProductMaterial[]>([]);
+  const [isPublicActive, setIsPublicActive] = useState<boolean>(true);
+
+  const handleChangeViewMode = (mode: ProductCatalogViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('products_catalog_view_mode', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleToggleProductVisibility = (prod: Product) => {
+    const nextActive = prod.isPublicActive === false ? true : false;
+    const updatedProd: Product = {
+      ...prod,
+      isPublicActive: nextActive,
+    };
+    setProducts((prev) => prev.map((p) => (p.id === prod.id ? updatedProd : p)));
+    if (userId) {
+      saveUserProduct(userId, updatedProd).catch((err) => {
+        console.error('Firestore visibility toggle error:', err);
+      });
+    }
+  };
 
   // Combine saved categories with any category currently attached to existing products
   const allCategories = useMemo(() => {
@@ -84,6 +129,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setImageUrl('https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600');
     setSellingPrice(150000);
     setSelectedMaterials(materials.length > 0 ? [{ materialId: materials[0].id, quantity: 1 }] : []);
+    setIsPublicActive(true);
     setShowInlineAddCategory(false);
     setInlineCategoryName('');
     setIsModalOpen(true);
@@ -97,6 +143,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setImageUrl(prod.imageUrl || '');
     setSellingPrice(prod.sellingPrice);
     setSelectedMaterials([...prod.materials]);
+    setIsPublicActive(prod.isPublicActive !== false);
     setShowInlineAddCategory(false);
     setInlineCategoryName('');
     setIsModalOpen(true);
@@ -233,7 +280,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         description,
         imageUrl,
         sellingPrice,
-        materials: selectedMaterials
+        materials: selectedMaterials,
+        isPublicActive
       };
       setProducts(products.map(p => p.id === editingProduct.id ? updatedProd : p));
       if (userId) {
@@ -245,9 +293,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         name,
         category: finalCategory,
         description,
-        imageUrl: imageUrl || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600',
+        imageUrl: imageUrl || DEFAULT_PRODUCT_IMAGE,
         sellingPrice,
-        materials: selectedMaterials
+        materials: selectedMaterials,
+        isPublicActive
       };
       setProducts([...products, newProd]);
       if (userId) {
@@ -273,7 +322,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       p.category.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCat =
       selectedCategoryFilter === 'Semua' || p.category === selectedCategoryFilter;
-    return matchesSearch && matchesCat;
+    const isActive = p.isPublicActive !== false;
+    const matchesVisibility =
+      visibilityFilter === 'all' ||
+      (visibilityFilter === 'active' && isActive) ||
+      (visibilityFilter === 'inactive' && !isActive);
+    return matchesSearch && matchesCat && matchesVisibility;
   });
 
   // Temporary product object for previewing HPP inside modal
@@ -323,48 +377,129 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         </div>
       </div>
 
-      {/* Search Bar & Category Filter Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-xs border border-slate-200 w-full lg:max-w-sm">
-          <Search className="h-5 w-5 text-slate-400 ml-2 shrink-0" />
-          <input
-            type="text"
-            placeholder="Cari nama produk atau kategori..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden"
-          />
+      {/* Search Bar, Category Filter, Status Pembeli & Tampilan Katalog */}
+      <div className="bg-white p-4 rounded-3xl shadow-sm border border-slate-100 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200 w-full lg:max-w-sm">
+            <Search className="h-5 w-5 text-slate-400 ml-1 shrink-0" />
+            <input
+              type="text"
+              placeholder="Cari nama produk atau kategori..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {['Semua', ...allCategories].map((cat) => {
+              const isActive = selectedCategoryFilter === cat;
+              const count = cat === 'Semua'
+                ? products.length
+                : products.filter((p) => p.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategoryFilter(cat)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                    isActive
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{cat}</span>
+                  <span className={`text-[11px] tabular-nums ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                    ({count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {['Semua', ...allCategories].map((cat) => {
-            const isActive = selectedCategoryFilter === cat;
-            const count = cat === 'Semua'
-              ? products.length
-              : products.filter((p) => p.category === cat).length;
-            return (
+        {/* Row 2: Akun Pembeli Visibility Filter & Tampilan Katalog Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+              Akun Pembeli:
+            </span>
+            {([
+              { id: 'all', label: `Semua (${products.length})` },
+              { id: 'active', label: `Aktif (${products.filter((p) => p.isPublicActive !== false).length})` },
+              { id: 'inactive', label: `Tidak Aktif (${products.filter((p) => p.isPublicActive === false).length})` },
+            ] as const).map((opt) => (
               <button
-                key={cat}
+                key={opt.id}
                 type="button"
-                onClick={() => setSelectedCategoryFilter(cat)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
-                  isActive
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                onClick={() => setVisibilityFilter(opt.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  visibilityFilter === opt.id
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    : 'bg-slate-100 text-slate-600 border border-transparent hover:bg-slate-200'
                 }`}
               >
-                <span>{cat}</span>
-                <span className={`text-[11px] tabular-nums ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
-                  ({count})
-                </span>
+                {opt.label}
               </button>
-            );
-          })}
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Tampilan Katalog:
+            </span>
+            <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('medium')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'medium'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Thumbnail Sedang</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('small')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'small'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Grid3X3 className="h-3.5 w-3.5" />
+                <span>Thumbnail Kecil</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('list')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>List</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Products Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {/* Products Grid / Small Grid / List */}
+      <div
+        className={
+          viewMode === 'list'
+            ? 'flex flex-col gap-3'
+            : viewMode === 'small'
+            ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4'
+            : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
+        }
+      >
         {filteredProducts.length === 0 ? (
           <div className="col-span-full text-center py-12 text-slate-400 bg-white rounded-3xl border border-slate-100">
             Tidak ada produk ditemukan{selectedCategoryFilter !== 'Semua' ? ` pada kategori "${selectedCategoryFilter}"` : ''}.
@@ -372,17 +507,218 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         ) : (
           filteredProducts.map((prod) => {
             const { hpp, profit, margin } = calculateProductProfit(prod, materials);
+            const isActive = prod.isPublicActive !== false;
+            const imageSrc = prod.imageUrl || DEFAULT_PRODUCT_IMAGE;
+
+            if (viewMode === 'list') {
+              return (
+                <div
+                  key={prod.id}
+                  className={`rounded-2xl bg-white p-3 sm:p-4 shadow-sm border transition-all hover:shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    isActive ? 'border-slate-100' : 'border-slate-200 bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="relative h-16 w-16 shrink-0 rounded-xl bg-slate-100 overflow-hidden">
+                      <img
+                        src={imageSrc}
+                        alt={prod.name}
+                        className={`h-full w-full object-cover ${!isActive ? 'opacity-50 grayscale' : ''}`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                          {prod.category}
+                        </span>
+                        <h3 className="font-bold text-sm text-slate-900 truncate">{prod.name}</h3>
+                        {!isActive && (
+                          <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            Sembunyi
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+                        <span className="font-semibold text-slate-500">Modal: {formatRupiah(hpp)}</span>
+                        <span className="font-bold text-indigo-600">Jual: {formatRupiah(prod.sellingPrice)}</span>
+                        <span className="font-bold text-emerald-600">Laba: +{formatRupiah(profit)} ({margin.toFixed(0)}%)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                    {/* Aktif/Tidak Aktif Toggle */}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isActive}
+                      onClick={() => handleToggleProductVisibility(prod)}
+                      className={`inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                      }`}
+                      title={isActive ? 'Aktif tampil di akun pembeli' : 'Disembunyikan dari akun pembeli'}
+                    >
+                      <span
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                          isActive ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                            isActive ? 'translate-x-3.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
+                      <span>{isActive ? 'Aktif' : 'Tidak Aktif'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(prod)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProductToDelete(prod)}
+                      className="rounded-xl p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
+                      title="Hapus Produk"
+                      aria-label="Hapus Produk"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            if (viewMode === 'small') {
+              return (
+                <div
+                  key={prod.id}
+                  className={`rounded-2xl bg-white shadow-sm border overflow-hidden flex flex-col justify-between transition-all hover:shadow-md ${
+                    isActive ? 'border-slate-100' : 'border-slate-200 bg-slate-50/60'
+                  }`}
+                >
+                  <div>
+                    <div className="relative h-28 w-full bg-slate-100 overflow-hidden">
+                      <img
+                        src={imageSrc}
+                        alt={prod.name}
+                        className={`h-full w-full object-cover ${!isActive ? 'opacity-50 grayscale' : ''}`}
+                      />
+                      <span className="absolute top-2 left-2 max-w-[70%] truncate rounded-md bg-white/90 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-indigo-700 shadow-2xs">
+                        {prod.category}
+                      </span>
+                      {!isActive && (
+                        <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold text-white inline-flex items-center gap-1">
+                          <EyeOff className="h-3 w-3" />
+                          Sembunyi
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <h3 className="text-sm font-bold text-slate-900 line-clamp-1">{prod.name}</h3>
+                      <div className="mt-2 space-y-1 text-[11px] tabular-nums">
+                        <div className="flex justify-between text-slate-500">
+                          <span>Modal:</span>
+                          <span className="font-semibold text-slate-800">{formatRupiah(hpp)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-500">
+                          <span>Jual:</span>
+                          <span className="font-bold text-indigo-600">{formatRupiah(prod.sellingPrice)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-emerald-600">
+                          <span>Laba:</span>
+                          <span>+{formatRupiah(profit)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 pt-0 space-y-2">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isActive}
+                      onClick={() => handleToggleProductVisibility(prod)}
+                      className={`w-full flex items-center justify-between rounded-xl px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {isActive ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                        {isActive ? 'Aktif' : 'Tidak Aktif'}
+                      </span>
+                      <span
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                          isActive ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                            isActive ? 'translate-x-3.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(prod)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProductToDelete(prod)}
+                        className="rounded-xl p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
+                        title="Hapus Produk"
+                        aria-label="Hapus Produk"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             return (
-              <div key={prod.id} className="rounded-3xl bg-white shadow-sm border border-slate-100 overflow-hidden flex flex-col justify-between transition-all hover:shadow-md">
+              <div
+                key={prod.id}
+                className={`rounded-3xl bg-white shadow-sm border overflow-hidden flex flex-col justify-between transition-all hover:shadow-md ${
+                  isActive ? 'border-slate-100' : 'border-slate-200 bg-slate-50/50'
+                }`}
+              >
                 <div>
                   <div className="relative h-48 w-full bg-slate-100 overflow-hidden">
                     <img
-                      src={prod.imageUrl || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=600'}
+                      src={imageSrc}
                       alt={prod.name}
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover ${!isActive ? 'opacity-50 grayscale' : ''}`}
                     />
                     <span className="absolute top-3 left-3 rounded-lg bg-white/90 backdrop-blur-md px-2.5 py-1 text-xs font-bold text-indigo-700 shadow-xs">
                       {prod.category}
+                    </span>
+                    <span
+                      className={`absolute top-3 right-3 rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-xs inline-flex items-center gap-1 ${
+                        isActive
+                          ? 'bg-emerald-600/90 text-white'
+                          : 'bg-slate-800/85 text-slate-100'
+                      }`}
+                    >
+                      {isActive ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                      {isActive ? 'Aktif di Pembeli' : 'Disembunyikan'}
                     </span>
                   </div>
 
@@ -407,9 +743,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                   </div>
                 </div>
 
-                <div className="p-5 pt-0 bg-white">
+                <div className="p-5 pt-0 bg-white space-y-3">
                   {/* Financial Breakdown card */}
-                  <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-100 space-y-1.5 text-xs mb-4 tabular-nums">
+                  <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-100 space-y-1.5 text-xs tabular-nums">
                     <div className="flex justify-between text-slate-600">
                       <span>Harga Modal (HPP):</span>
                       <span className="font-semibold text-slate-900">{formatRupiah(hpp)}</span>
@@ -422,6 +758,36 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                       <span className="text-emerald-700">Laba Bersih:</span>
                       <span className="text-emerald-600">+{formatRupiah(profit)} ({margin.toFixed(0)}%)</span>
                     </div>
+                  </div>
+
+                  {/* Buyer Visibility Toggle Switch */}
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      {isActive ? (
+                        <Eye className="h-4 w-4 text-emerald-600 shrink-0" />
+                      ) : (
+                        <EyeOff className="h-4 w-4 text-slate-400 shrink-0" />
+                      )}
+                      <span className={`font-bold ${isActive ? 'text-emerald-800' : 'text-slate-600'}`}>
+                        {isActive ? 'Tampil di Akun Pembeli' : 'Sembunyi di Akun Pembeli'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isActive}
+                      onClick={() => handleToggleProductVisibility(prod)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                        isActive ? 'bg-emerald-500' : 'bg-slate-300'
+                      }`}
+                      title={isActive ? 'Nonaktifkan untuk menyembunyikan dari pembeli' : 'Aktifkan untuk menampilkan di pembeli'}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                          isActive ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   {/* Action buttons */}
@@ -585,6 +951,30 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                 ></textarea>
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Tampilkan di Akun Pembeli</p>
+                  <p className="text-[11px] text-slate-500">
+                    {isPublicActive ? 'Produk aktif dan terlihat oleh pembeli di halaman Kasir.' : 'Produk tidak aktif dan disembunyikan dari akun pembeli.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isPublicActive}
+                  onClick={() => setIsPublicActive(!isPublicActive)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    isPublicActive ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                      isPublicActive ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
               </div>
 
               {/* Recipe / Materials Used Section */}

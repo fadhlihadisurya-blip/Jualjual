@@ -153,8 +153,10 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
 
   const confirmDelete = () => {
     if (!transactionToDelete) return;
+    const deletedInvoice = transactionToDelete.invoiceNumber;
     onDeleteTransaction(transactionToDelete);
     setTransactionToDelete(null);
+    setWaNotice(`Transaksi ${deletedInvoice} berhasil dihapus dan stok bahan baku yang terpakai telah dikembalikan.`);
   };
 
   const handleShareRowToWhatsApp = async (
@@ -475,7 +477,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
                 <h3 className="text-base font-bold text-slate-900">Hapus Riwayat Transaksi?</h3>
                 <p className="text-xs text-slate-500 mt-1">
                   Transaksi <span className="font-mono font-bold text-slate-800">{transactionToDelete.invoiceNumber}</span> ({transactionToDelete.customerName}) senilai{' '}
-                  <span className="font-bold text-slate-800">{formatRupiah(transactionToDelete.totalAmount)}</span> akan dihapus permanen dari laporan keuangan.
+                  <span className="font-bold text-slate-800">{formatRupiah(transactionToDelete.totalAmount)}</span> akan dihapus permanen dari laporan keuangan dan jumlah stok bahan baku yang terpakai akan dikembalikan.
                 </p>
               </div>
             </div>
@@ -492,7 +494,7 @@ export const ReportManager: React.FC<ReportManagerProps> = ({
                 onClick={confirmDelete}
                 className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition-colors cursor-pointer"
               >
-                Ya, Hapus
+                Ya, Hapus &amp; Kembalikan Stok
               </button>
             </div>
           </div>

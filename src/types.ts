@@ -22,6 +22,7 @@ export interface Product {
   imageUrl?: string;
   sellingPrice: number; // Harga jual manual
   materials: ProductMaterial[]; // Daftar bahan yang digunakan
+  isPublicActive?: boolean; // Toggle aktif/tidak aktif tampil di akun pembeli (default true)
 }
 
 export interface CartItem {
@@ -41,6 +42,7 @@ export interface TransactionItem {
   subtotal: number;
   subtotalModal: number;
   profit: number;
+  materialsUsed?: ProductMaterial[]; // Resep bahan yang terpakai saat transaksi untuk pengembalian stok bila transaksi dihapus
 }
 
 export interface SaleTransaction {

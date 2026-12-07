@@ -73,10 +73,11 @@ export const POS: React.FC<POSProps> = ({
   // Full-image Lightbox Modal State
   const [previewImageProduct, setPreviewImageProduct] = useState<Product | null>(null);
 
-  // Seller POS Layout View Mode ('medium' | 'small' | 'list')
+  // POS Layout View Mode ('medium' | 'small' | 'list') for both Seller and Buyer
+  const viewStorageKey = isSeller ? 'pos_seller_view_mode' : 'pos_buyer_view_mode';
   const [viewMode, setViewMode] = useState<PosViewMode>(() => {
     try {
-      const saved = localStorage.getItem('pos_seller_view_mode');
+      const saved = localStorage.getItem(viewStorageKey);
       if (saved === 'medium' || saved === 'small' || saved === 'list') {
         return saved;
       }
@@ -86,12 +87,25 @@ export const POS: React.FC<POSProps> = ({
     return 'medium';
   });
 
-  const activeViewMode: PosViewMode = isSeller ? viewMode : 'medium';
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(viewStorageKey);
+      if (saved === 'medium' || saved === 'small' || saved === 'list') {
+        setViewMode(saved);
+      } else {
+        setViewMode('medium');
+      }
+    } catch {
+      setViewMode('medium');
+    }
+  }, [viewStorageKey]);
+
+  const activeViewMode: PosViewMode = viewMode;
 
   const handleChangeViewMode = (mode: PosViewMode) => {
     setViewMode(mode);
     try {
-      localStorage.setItem('pos_seller_view_mode', mode);
+      localStorage.setItem(viewStorageKey, mode);
     } catch {
       // ignore storage errors
     }
@@ -304,6 +318,10 @@ export const POS: React.FC<POSProps> = ({
         const sellingPrice = item.customSellingPrice !== undefined ? item.customSellingPrice : item.product.sellingPrice;
         const subtotal = sellingPrice * item.quantity;
         const subtotalModal = unitCost * item.quantity;
+        const matsUsed = (item.customMaterials || item.product.materials || []).map(m => ({
+          materialId: m.materialId,
+          quantity: m.quantity
+        }));
         return {
           productId: item.product.id,
           productName: item.product.name,
@@ -313,7 +331,8 @@ export const POS: React.FC<POSProps> = ({
           unitCost,
           subtotal,
           subtotalModal,
-          profit: subtotal - subtotalModal
+          profit: subtotal - subtotalModal,
+          materialsUsed: matsUsed
         };
       });
 
@@ -409,51 +428,49 @@ export const POS: React.FC<POSProps> = ({
             ))}
           </div>
 
-          {isSeller && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Tampilan Katalog:
-              </span>
-              <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1">
-                <button
-                  type="button"
-                  onClick={() => handleChangeViewMode('medium')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                    activeViewMode === 'medium'
-                      ? 'bg-white text-indigo-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                  <span>Thumbnail Sedang</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeViewMode('small')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                    activeViewMode === 'small'
-                      ? 'bg-white text-indigo-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Grid3X3 className="h-3.5 w-3.5" />
-                  <span>Thumbnail Kecil</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeViewMode('list')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                    activeViewMode === 'list'
-                      ? 'bg-white text-indigo-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <List className="h-3.5 w-3.5" />
-                  <span>List</span>
-                </button>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Tampilan Katalog:
+            </span>
+            <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('medium')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  activeViewMode === 'medium'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Thumbnail Sedang</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('small')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  activeViewMode === 'small'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Grid3X3 className="h-3.5 w-3.5" />
+                <span>Thumbnail Kecil</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('list')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  activeViewMode === 'list'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>List</span>
+              </button>
             </div>
-          )}
+          </div>
         </div>
 
         {/* Product Cards / List View */}
@@ -519,10 +536,30 @@ export const POS: React.FC<POSProps> = ({
                       </div>
                     </div>
 
-                    <div className="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white transition-colors whitespace-nowrap">
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Pilih Bahan & Harga</span>
-                      <span className="sm:hidden">Pilih</span>
+                    <div
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                        isJustAdded
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white'
+                      }`}
+                    >
+                      {isSeller ? (
+                        <>
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Pilih Bahan & Harga</span>
+                          <span className="sm:hidden">Pilih</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingCart className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">
+                            {isJustAdded ? 'Ditambahkan!' : 'Masukkan ke Keranjang'}
+                          </span>
+                          <span className="sm:hidden">
+                            {isJustAdded ? 'Masuk!' : '+ Keranjang'}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -560,16 +597,35 @@ export const POS: React.FC<POSProps> = ({
 
                     <div className="mt-2 pt-2 border-t border-slate-100 space-y-2">
                       <div className="tabular-nums">
-                        {isSeller && sellerStats && (
+                        {isSeller && sellerStats ? (
                           <span className="block text-[9px] font-medium text-slate-400 uppercase">
                             Modal: {formatRupiah(sellerStats.hpp)}
                           </span>
+                        ) : (
+                          <span className="block text-[9px] font-medium text-slate-400 uppercase">Harga</span>
                         )}
                         <p className="text-xs font-extrabold text-slate-900">{formatRupiah(prod.sellingPrice)}</p>
                       </div>
-                      <div className="w-full inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white transition-colors whitespace-nowrap">
-                        <Edit3 className="h-3 w-3 shrink-0" />
-                        <span className="truncate">Pilih Bahan & Harga</span>
+                      <div
+                        className={`w-full inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold transition-colors whitespace-nowrap ${
+                          isJustAdded
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white'
+                        }`}
+                      >
+                        {isSeller ? (
+                          <>
+                            <Edit3 className="h-3 w-3 shrink-0" />
+                            <span className="truncate">Pilih Bahan & Harga</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingCart className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {isJustAdded ? 'Ditambahkan!' : 'Masukkan ke Keranjang'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -28,6 +28,7 @@ function toPublicProductPayload(product: Product, ownerId: string) {
     name: product.name.trim().slice(0, 150),
     category: (product.category || 'Lainnya').trim().slice(0, 80),
     sellingPrice: Math.max(0, Number(product.sellingPrice) || 0),
+    isActive: product.isPublicActive !== false,
     ownerId
   };
   if (product.description && product.description.trim()) {
@@ -57,7 +58,8 @@ export function subscribeToPublicCatalog(
           description: data.description || '',
           imageUrl: data.imageUrl || '',
           sellingPrice: Number(data.sellingPrice) || 0,
-          materials: []
+          materials: [],
+          isPublicActive: data.isActive !== false
         });
       });
       onData(items);
@@ -277,16 +279,23 @@ export async function saveUserSaleTransaction(
   }
 }
 
-// Delete a user transaction and its public invoice lookup record if owned by user
+// Delete a user transaction, restore material stocks, and delete its public invoice lookup record if owned by user
 export async function deleteUserTransaction(
   userId: string,
   transactionId: string,
-  invoiceNumber?: string
+  invoiceNumber?: string,
+  restoredMaterials: Material[] = []
 ): Promise<void> {
   const path = `users/${userId}/transactions/${transactionId}`;
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', userId, 'transactions', transactionId));
+
+    for (const mat of restoredMaterials) {
+      if (/^[a-zA-Z0-9_-]+$/.test(mat.id)) {
+        batch.set(doc(db, 'users', userId, 'materials', mat.id), stripUndefined(mat));
+      }
+    }
 
     if (invoiceNumber) {
       const normalized = invoiceNumber.trim().toUpperCase();

@@ -208,19 +208,56 @@ export default function App() {
     }
   };
 
-  // Delete transaction from Laporan Keuangan (Seller only)
+  // Delete transaction from Laporan Keuangan and restore material stock (Seller only)
   const handleDeleteTransaction = (trx: SaleTransaction) => {
     if (!currentUser) return;
+
+    const restoreMap: Record<string, number> = {};
+    trx.items.forEach((item) => {
+      const recipe =
+        item.materialsUsed && item.materialsUsed.length > 0
+          ? item.materialsUsed
+          : products.find((p) => p.id === item.productId)?.materials || [];
+      recipe.forEach((pm) => {
+        const qtyToRestore = Number(pm.quantity) * Number(item.quantity);
+        if (pm.materialId && qtyToRestore > 0) {
+          restoreMap[pm.materialId] = (restoreMap[pm.materialId] || 0) + qtyToRestore;
+        }
+      });
+    });
+
+    const changedMaterials: Material[] = [];
+    const updatedMaterials = materials.map((mat) => {
+      const addQty = restoreMap[mat.id];
+      if (addQty && addQty > 0) {
+        const nextMat: Material = {
+          ...mat,
+          totalStock: Math.round((mat.totalStock + addQty) * 10000) / 10000,
+        };
+        changedMaterials.push(nextMat);
+        return nextMat;
+      }
+      return mat;
+    });
+
+    if (changedMaterials.length > 0) {
+      setMaterials(updatedMaterials);
+      localStorage.setItem(`labacraft_materials_${currentUser.uid}`, JSON.stringify(updatedMaterials));
+    }
+
     const updated = transactions.filter((t) => t.id !== trx.id);
     setTransactions(updated);
     localStorage.setItem(`labacraft_transactions_${currentUser.uid}`, JSON.stringify(updated));
-    deleteUserTransaction(currentUser.uid, trx.id, trx.invoiceNumber).catch((err) => {
+    deleteUserTransaction(currentUser.uid, trx.id, trx.invoiceNumber, changedMaterials).catch((err) => {
       console.error('Error deleting transaction:', err);
     });
   };
 
   const isSeller = Boolean(currentUser);
-  const buyerVisibleProducts = publicProducts.length > 0 ? publicProducts : PUBLIC_FALLBACK_PRODUCTS;
+  const buyerVisibleProducts =
+    publicProducts.length > 0
+      ? publicProducts.filter((p) => p.isPublicActive !== false)
+      : PUBLIC_FALLBACK_PRODUCTS;
 
   // Enforce buyer-only access: if not seller, only allow 'pos' or 'invoice-check'
   const effectiveTab: TabType = isSeller
